@@ -61,7 +61,7 @@ The product page at <https://maily.thanaelfontaine.eu> is not in this repository
 4. Run `uv run pytest`.
 5. Open the pull request, describing what changes, why, and how you tested it (screenshots for UI changes).
 
-The CI (`.github/workflows/tests.yml`) runs the tests on macOS and Linux for every push to `main` and every pull request.
+The CI (`.github/workflows/tests.yml`) runs the tests on macOS and Linux for every push to `main` and every pull request. The tests marked `windows` (`pytest.mark.windows`) also run on Windows (job `pytest-windows`); mark a test that way when it must hold on Windows too, and leave it unmarked when it checks POSIX permissions.
 
 ## Releasing a version
 

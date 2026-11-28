@@ -1,7 +1,7 @@
 # Runs on GitHub-hosted machines only: the repository is public, so no runner of
 # our own (rule of 07/11/2026). The workflows guard below fails the CI otherwise.
 #
-# Maily tests on macOS and Linux, the text check (scripts/check_text.py) and the
+# Maily tests on macOS and Linux (and the tests marked `windows` on Windows), the text check (scripts/check_text.py) and the
 # workflows guard (scripts/check_workflows.py): on every push to main and every pull request
 # (a PR triggers a single run; a pushed tag triggers none).
 # The tests use no network, no real mailbox and not the real data folder:
