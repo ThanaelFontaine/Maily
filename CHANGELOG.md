@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The CI also runs the tests marked `windows` on a Windows machine (job `pytest-windows`, `pytest -m windows`). It only runs in the CI; nothing changes in how Maily works (MAIL-25).
+
 ## [0.10.2] - 2026-11-27
 
 A corrective release that follows 0.10.1: two security fixes (a crafted Content-ID in the reading pane, the release workflow's write token) and a Windows launch fix. Nothing else changes in how Maily works.

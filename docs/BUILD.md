@@ -82,7 +82,7 @@ Start-Process dist\Maily\Maily.exe -ArgumentList '--self-check','--window','--re
 
 The CI zips the `dist\Maily` folder with 7-Zip (`7z a -tzip`), so that the archive holds a `Maily` folder; `Compress-Archive -Path dist\Maily -DestinationPath Maily-X.Y.Z-windows-x64.zip` gives the same layout. `Maily.exe` is not signed: Microsoft Defender SmartScreen may show *Windows protected your PC*, with *More info* then *Run anyway* to start it ([SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)).
 
-The test suite is not run on Windows by the CI (several tests check POSIX permissions); the built app is checked with `--self-check --window`.
+The CI runs the tests marked `windows` on Windows (job `pytest-windows`, `pytest -m windows`); the others check POSIX permissions and are not run there. The built app is checked with `--self-check --window`.
 
 ## Linux (x64)
 
