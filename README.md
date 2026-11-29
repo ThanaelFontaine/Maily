@@ -72,10 +72,10 @@ One thing stays true with any assistant: what it reads through Maily becomes par
 ### Reading
 
 - **Safe HTML rendering:** messages are sanitized (no scripts, no dangerous links, filtered CSS) and shown in a sandboxed frame. Inline images (`cid:`) are displayed.
-- **Attachments** as chips with their size, downloadable in one click.
+- **Attachments** as chips with their size, saved in your Downloads folder in one click. Maily marks the saved file as coming from the internet (macOS quarantine, Windows Mark-of-the-Web; [details](SECURITY.md#files-that-come-from-a-mail)); the window says where the file went. On macOS the system may ask once whether Maily can use the Downloads folder.
 - **Mail tabs:** Cmd/Ctrl + click opens a message in its own tab.
 - **Unread dots** in the account color, *Mark all as read* for the current list, messages marked as read when you open them.
-- **Archive, trash, restore from trash, export as `.eml`**, all from the reading pane. For Gmail accounts, trash is reversible: *Restore* brings the message back. For IMAP accounts, Maily cannot restore a trashed message (see [IMAP accounts](#imap-accounts-read-only)).
+- **Archive, trash, restore from trash, export as `.eml`** (saved in Downloads, marked like an attachment), all from the reading pane. For Gmail accounts, trash is reversible: *Restore* brings the message back. For IMAP accounts, Maily cannot restore a trashed message (see [IMAP accounts](#imap-accounts-read-only)).
 - **Resizable columns:** drag the separator between the list and the message; Maily remembers the width.
 
 ### Writing and sending

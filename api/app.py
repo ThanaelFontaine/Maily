@@ -347,6 +347,53 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
         return Response(content=data, media_type="application/octet-stream",
                         headers={"Content-Disposition": cd})
 
+    def _save_from_mail(data: bytes, filename: str) -> dict:
+        """Writes a file that comes from a mail in the Downloads folder, by the
+        one writing point that marks it as coming from the internet. The window
+        saves files here: the web view's own download is off. The answer and the
+        errors carry no path (the name and the folder come from the disk and the
+        mail)."""
+        from core import filenames, quarantine
+        try:
+            path, status = filenames.save_from_mail(None, filename, data)
+        except filenames.DestinationNotAllowed:
+            raise _fail(403, "dest_path_not_allowed", "the Downloads folder is not allowed")
+        except quarantine.QuarantineFailed:
+            raise _fail(500, "quarantine_failed",
+                        "the file could not be marked as coming from the internet, "
+                        "so it was not saved")
+        except PermissionError:
+            raise _fail(403, "folder_access_denied", "access to the folder was refused")
+        except OSError:
+            raise _fail(500, "save_failed", "could not save the file")
+        return {"name": path.name, "folder": path.parent.name, "quarantine": status}
+
+    @app.post("/messages/{message_id}/attachments/{att_id}/save", dependencies=[Depends(guard)])
+    def save_att(message_id: int, att_id: int):
+        if download_fn is None:
+            raise _fail(501, "not_available", "download not wired")
+        if store.get_message(message_id) is None:
+            raise _fail(404, "message_not_found", "not found")
+        if not any(a["id"] == att_id for a in store.list_attachments(message_id)):
+            raise _fail(404, "attachment_not_found", "not found")
+        try:
+            data, _mime, filename = download_fn(message_id, att_id)
+        except Exception:
+            raise _fail(502, "download_failed", "download failed")
+        return _save_from_mail(data, filename or "attachment")
+
+    @app.post("/messages/{message_id}/eml/save", dependencies=[Depends(guard)])
+    def save_eml(message_id: int):
+        if eml_fn is None:
+            raise _fail(501, "not_available", "eml export not wired")
+        if store.get_message(message_id) is None:
+            raise _fail(404, "message_not_found", "not found")
+        try:
+            data, filename = eml_fn(message_id)
+        except Exception:
+            raise _fail(502, "eml_failed", ".eml export failed")
+        return _save_from_mail(data, filename or f"message-{message_id}.eml")
+
     @app.get("/search", dependencies=[Depends(guard)])
     def search(q: str, account_id: int | None = None, limit: int = 50):
         return rows(store.search_messages(q, account_id=account_id, limit=limit))
