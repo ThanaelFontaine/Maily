@@ -461,6 +461,12 @@ def run():
 
     # The window receives the token in the address fragment (never sent to the
     # server, removed from the address bar by the page).
+    # webview.settings["ALLOW_DOWNLOADS"] stays False (its default, and a test
+    # checks it): the web view's own download would write a file with no
+    # mark of origin. The page saves attachments and .eml files through
+    # POST /messages/{id}/attachments/{att_id}/save and /eml/save, which write
+    # in Downloads through core.filenames.save_from_mail, marked as coming from
+    # the internet (MAIL-25).
     win = webview.create_window("Maily", launch_url(base, token), **window_kwargs(sys.platform))
     if sys.platform == "darwin":
         # Applies the transparency fix once the native webview is ready (the

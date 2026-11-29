@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Files that `maily_download_attachment` and `maily_export_eml` write are now marked as coming from the internet before their content is written: the quarantine properties on macOS (agent `Maily`), a `Zone.Identifier` stream with `ZoneId=3` on Windows. Where the system has no such mark (Linux, a Windows volume without named streams) the file is written as before. If a supported mark cannot be set, nothing is saved (`quarantine_failed`). The mark is not a virus scan (MAIL-25).
 - `dest_path` can no longer change the extension of the saved file, and write errors no longer reveal the full path (`save_failed`, `download_failed`, `export_failed`).
 
+### Fixed
+
+- Saving an attachment or a message as `.eml` from the app window works again on macOS and Windows, and the saved file is marked as coming from the internet like the files of the MCP tools. The window used to rely on the web view's own download, which Maily keeps off (the web view cancels the download), so nothing was saved; it now calls new local API routes (`POST /messages/{id}/attachments/{att_id}/save`, `POST /messages/{id}/eml/save`) that write in Downloads and say where the file went, in the five languages (MAIL-25).
+
 ### Changed
 
 - The CI also runs the tests marked `windows` on a Windows machine (job `pytest-windows`, `pytest -m windows`). It only runs in the CI; nothing changes in how Maily works (MAIL-25).
