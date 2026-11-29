@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Saving an attachment or a message as `.eml` from the app window works again on macOS and Windows, and the saved file is marked as coming from the internet like the files of the MCP tools. The window used to rely on the web view's own download, which Maily keeps off (the web view cancels the download), so nothing was saved; it now calls new local API routes (`POST /messages/{id}/attachments/{att_id}/save`, `POST /messages/{id}/eml/save`) that write in Downloads and say where the file went, in the five languages (MAIL-25).
+- Saving an attachment or a message as `.eml` from the app window now works, and on macOS and Windows the saved file is marked as coming from the internet like the files of the MCP tools. The window used to rely on the web view's own download, which Maily keeps off (the web view cancels the download), so nothing was saved on macOS and Windows; it now calls new local API routes (`POST /messages/{id}/attachments/{att_id}/save`, `POST /messages/{id}/eml/save`) that write in Downloads and say where the file went, in the five languages (MAIL-25).
 
 ### Changed
 

@@ -637,7 +637,6 @@ async function renderAttachments(id, wrap) {
     `<button class="att-chip" data-att="${a.id}">${ico("paperclip")} ${esc(a.filename) || esc(tr("message.attachmentFallback"))}` +
     `<span class="att-size">${fmtSize(a.size)}</span></button>`).join("");
   wrap.querySelectorAll(".att-chip").forEach((btn) => {
-    const att = real.find((x) => String(x.id) === btn.dataset.att);
     btn.onclick = () => downloadAttachment(id, btn.dataset.att);
   });
 }
