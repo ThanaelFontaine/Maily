@@ -203,7 +203,7 @@ def test_fetch_failures_give_502_without_the_cause(ids, home, marks):
     store, mid, att = ids
 
     def boom(*a):
-        raise RuntimeError("secret detail /Users/x")
+        raise RuntimeError("secret detail of the server")
 
     c = _client(store, download_fn=boom, eml_fn=boom)
     r1 = c.post(_routes(mid, att)[0], headers=_auth())
