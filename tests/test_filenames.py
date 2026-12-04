@@ -50,6 +50,12 @@ def test_long_name_is_cut_and_keeps_extension():
     assert len(n) <= F.MAX_NAME and n.endswith(".pdf")
 
 
+def test_long_name_is_cut_in_bytes_not_in_characters():
+    n = F.safe_filename("\U0001F600" * 140 + ".pdf")          # 140 emojis = 560 bytes
+    assert len(n.encode("utf-8")) <= F.MAX_BYTES and n.endswith(".pdf")
+    assert n.removesuffix(".pdf") == "\U0001F600" * (len(n) - 4)   # cut on a character boundary
+
+
 def test_write_new_never_overwrites(tmp_path):
     a = F.write_new(tmp_path, "f.txt", b"1")
     b = F.write_new(tmp_path, "f.txt", b"2")

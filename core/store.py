@@ -265,6 +265,8 @@ class Store:
     def get_attachment(self, attachment_id):
         return self.db.read().execute("SELECT * FROM attachments WHERE id=?", (attachment_id,)).fetchone()
 
-    def set_attachment_path(self, attachment_id, local_path):
+    def set_attachment_path(self, attachment_id, local_path) -> bool:
+        """False when the attachment row is gone (the account was logged out meanwhile)."""
         with self.db.writer() as c:
-            c.execute("UPDATE attachments SET local_path=? WHERE id=?", (local_path, attachment_id))
+            cur = c.execute("UPDATE attachments SET local_path=? WHERE id=?", (local_path, attachment_id))
+            return cur.rowcount > 0

@@ -347,20 +347,24 @@ def structure_problems(text):
 
 
 def matrix_labels(job, key):
-    """(the values of `key` in strategy.matrix, the list and the include entries, or None when the matrix cannot be read)."""
+    """(the values of `key` in strategy.matrix, the list and the include entries, or None when the matrix cannot be read).
+    GitHub reads the keys of a context without regard to case: "OS" and "os" are the same key."""
     strategy = job.get("strategy")
     matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
     if not isinstance(matrix, dict):
         return None
+    wanted = key.lower()
     values = []
-    if key in matrix:
-        if not isinstance(matrix[key], list):
-            return None
-        values += matrix[key]
+    for name, entry in matrix.items():
+        if isinstance(name, str) and name.lower() == wanted:
+            if not isinstance(entry, list):
+                return None
+            values += entry
     include = matrix.get("include", [])
     if not isinstance(include, list) or not all(isinstance(entry, dict) for entry in include):
         return None
-    values += [entry[key] for entry in include if key in entry]
+    values += [value for entry in include for name, value in entry.items()
+               if isinstance(name, str) and name.lower() == wanted]
     return values
 
 
@@ -409,11 +413,15 @@ def parse_yaml(text):
 
 def main(folder=WORKFLOW_DIR):
     folder = Path(folder)
-    files = sorted(p for p in folder.glob("*") if p.suffix in (".yml", ".yaml"))
+    entries = sorted(p for p in folder.glob("*") if p.is_file())
+    files = [p for p in entries if p.suffix in (".yml", ".yaml")]
     if not files:
         print(f"check_workflows: no workflow in {folder}")
         return 1
-    problems = []
+    # Any other file (a ".YML" spelled in capitals, a ".txt") is refused: it is
+    # either read by GitHub and not by this guard, or it has no place here.
+    problems = [f"{p.name}: only .yml and .yaml files belong in the workflows folder"
+                for p in entries if p not in files]
     for file in files:
         text = file.read_text(encoding="utf-8")
         problems += [f"{file.name}: {hit}" for hit in text_problems(text) + structure_problems(text)]

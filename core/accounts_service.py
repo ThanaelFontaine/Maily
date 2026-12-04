@@ -209,7 +209,12 @@ def fetch_attachment(store, email, message_id, att_id, attachments_dir):
     path = os.path.join(attachments_dir, f"{att_id}_{_safe_name(att['filename'])}")
     with open(path, "wb") as f:
         f.write(data)
-    store.set_attachment_path(att_id, path)
+    if not store.set_attachment_path(att_id, path):
+        # The row was deleted while the download ran (logout): no orphan file stays on disk.
+        try:
+            os.unlink(path)
+        except OSError:
+            log.warning("could not delete an orphan attachment", exc_info=True)
     return data, att["mime_type"], att["filename"]
 
 

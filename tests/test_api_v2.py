@@ -102,6 +102,25 @@ def test_cid_prefix_no_collision(store):
     assert "base64,BBBB" in html and "base64,AAAA2" not in html
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_cid_is_read_once_however_many_images_use_it(store, fails):
+    a = store.upsert_account("me@example.com")
+    mid = store.upsert_message(a, "g1", body_html='<img src="cid:img">' * 50)
+    store.replace_attachments(mid, [
+        {"filename": "1", "mime_type": "image/png", "size": 1, "gmail_attachment_id": "a1", "content_id": "img"}])
+    calls = []
+
+    def inline(m, aid):
+        calls.append(aid)
+        if fails:
+            raise RuntimeError("offline")
+        return "data:image/png;base64,AAAA"
+
+    c = TestClient(create_app(store, TOKEN, inline_fn=inline))
+    assert c.get(f"/messages/{mid}/html", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
+    assert len(calls) == 1
+
+
 def test_index_host_check(store, tmp_path):
     fd = tmp_path / "f"
     fd.mkdir()
