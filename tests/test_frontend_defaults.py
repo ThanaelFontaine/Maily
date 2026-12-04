@@ -151,3 +151,35 @@ def test_reading_frame_has_a_csp_limiting_images():
     # always added https:/http: survived the checks above).
     assert '(allowRemote ? " https: http:" : "")' in JS
     assert JS.count("https: http:") == 1
+
+
+def test_address_helpers_stay_fast_and_correct_on_hostile_input():
+    """fromName and emailOnly read an address header that comes from a mail: no
+    regular expression that takes quadratic time (MAIL-21 point 5)."""
+    import re
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    funcs = "\n".join(re.search(rf"function {name}\(.*?\n}}\n", JS, re.S).group(0)
+                      for name in ("fromName", "emailOnly"))
+    script = funcs + """
+const tr = (k) => "unknown";
+const assert = require("assert");
+assert.strictEqual(fromName('"Ada Lovelace" <ada@example.com>'), "Ada Lovelace");
+assert.strictEqual(fromName("Ada <ada@example.com>"), "Ada");
+assert.strictEqual(fromName("ada@example.com"), "ada@example.com");
+assert.strictEqual(fromName("<ada@example.com>"), "<ada@example.com>");
+assert.strictEqual(fromName(""), "unknown");
+assert.strictEqual(emailOnly("Ada <ada@example.com>"), "ada@example.com");
+assert.strictEqual(emailOnly("ada@example.com"), "ada@example.com");
+const t = Date.now();
+fromName("\u00a0".repeat(100000));
+fromName("<".repeat(100000));
+emailOnly("<".repeat(100000));
+assert.ok(Date.now() - t < 500, "too slow");
+"""
+    done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr

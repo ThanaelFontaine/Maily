@@ -154,3 +154,12 @@ def test_attachment_enumeration_is_unchanged_for_an_ordinary_mail():
     assert [a["gmail_attachment_id"] for a in atts] == ["imap:0"]
     data, mime, _name = extract_part(raw, atts[0]["gmail_attachment_id"])
     assert data == b"%PDF-1.4 fake" and mime == "application/pdf"
+
+
+def test_snippet_of_a_huge_html_without_closing_brackets_is_fast():
+    import time
+    from core.rfc822_parse import _snippet
+    start = time.monotonic()
+    _snippet("", "<" * 400000)
+    assert time.monotonic() - start < 1
+    assert _snippet("", "<p>Hello <b>world</b></p>") == "Hello world"

@@ -1,4 +1,5 @@
 import contextlib
+import pytest
 from app import bootstrap
 
 
@@ -58,6 +59,11 @@ def test_fatal_page_escapes_message():
     assert "<script>x" not in page and "&lt;script&gt;" in page and "secrets.enc" in page
 
 
+def _read_runtime():
+    from core import paths, runtime
+    return runtime.read_runtime_file(paths.ensure_runtime_dirs(paths.runtime_dir())["runtime_json"])
+
+
 def _fake_launch(monkeypatch):
     """Runs bootstrap.run() with a fake window and no server; returns what it saw."""
     import sys
@@ -72,9 +78,9 @@ def _fake_launch(monkeypatch):
     fake = types.SimpleNamespace(
         create_window=lambda title, url, **kw: seen.update(url=url) or types.SimpleNamespace(
             events=types.SimpleNamespace(loaded=Event())),
-        start=lambda **kw: None)
+        start=lambda **kw: seen.update(during=_read_runtime()))
     monkeypatch.setitem(sys.modules, "webview", fake)
-    monkeypatch.setattr(bootstrap, "_start_server", lambda app, port: None)
+    monkeypatch.setattr(bootstrap, "_start_server", lambda app, port, sock=None: None)
     monkeypatch.setattr(bootstrap, "wait_for_health", lambda base, **kw: True)
     monkeypatch.setattr(bootstrap, "_apply_macos_transparency", lambda win: None)
     monkeypatch.setattr(auto_sync.AutoSync, "start", lambda self: None)
@@ -90,8 +96,9 @@ def test_each_launch_has_its_own_token_in_runtime_json_and_the_window_address(mo
     tokens = []
     for _ in range(2):
         seen = _fake_launch(monkeypatch)
-        saved = runtime.read_runtime_file(layout["runtime_json"])
-        assert saved["token"] == seen["token"]
+        assert seen["during"]["token"] == seen["token"]
+        # runtime.json is removed when the window closes (the token dies with the launch)
+        assert runtime.read_runtime_file(layout["runtime_json"]) is None
         assert seen["url"].endswith("/#k=" + seen["token"])
         tokens.append(seen["token"])
     assert tokens[0] != tokens[1]
@@ -188,3 +195,49 @@ def test_message_html_rejects_malformed_inline_uri(database):
     c = TestClient(create_app(store, "tok", inline_fn=lambda m, aid: bad))
     r = c.get(f"/messages/{mid}/html", headers={"Authorization": "Bearer tok"})
     assert "evil.example" not in r.text and "cid:logo1" in r.text
+
+
+def test_bind_socket_keeps_its_port_until_closed():
+    import socket
+    s = bootstrap.bind_socket()
+    try:
+        port = s.getsockname()[1]
+        other = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        with pytest.raises(OSError):
+            other.bind(("127.0.0.1", port))
+        other.close()
+    finally:
+        s.close()
+
+
+def test_the_server_serves_on_the_socket_it_is_given(tmp_path):
+    import secrets
+    from core.db import Database
+    from core.store import Store
+    from api.app import create_app
+    token = secrets.token_urlsafe(16)
+    app = create_app(Store(Database(tmp_path / "a.sqlite")), token)
+    sock = bootstrap.bind_socket()
+    port = sock.getsockname()[1]
+    server = bootstrap._start_server(app, port, sock)
+    try:
+        assert bootstrap.wait_for_health(f"http://127.0.0.1:{port}", token=token)
+        assert not bootstrap.wait_for_health(f"http://127.0.0.1:{port}", token="another-token",
+                                             timeout=0.3, interval=0.1)
+    finally:
+        server.should_exit = True
+
+
+def test_wait_for_health_with_a_token_refuses_a_server_without_the_proof():
+    class FakeResp:
+        status = 200
+
+        def read(self, n=-1):
+            return b'{"status": "ok"}'
+
+    @contextlib.contextmanager
+    def opener(req, timeout=2):
+        yield FakeResp()
+
+    assert bootstrap.wait_for_health("http://x", token="t", timeout=0.2, interval=0.1,
+                                     _opener=opener, _sleep=lambda s: None) is False

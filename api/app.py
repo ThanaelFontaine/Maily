@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from core import runtime
 from core.sanitize import sanitize_html_report
 
 # Hosts accepted in the Host header (DNS rebinding protection).
@@ -90,8 +91,14 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
         return [dict(r) for r in rs]
 
     @app.get("/health")
-    def health():
-        return {"status": "ok"}
+    def health(request: Request):
+        out = {"status": "ok"}
+        # The launcher sends a random challenge; the answer proves that this is
+        # the server of this launch (it needs the launch token).
+        challenge = request.headers.get("x-maily-challenge")
+        if challenge and len(challenge) <= 128:
+            out["proof"] = runtime.health_proof(token, challenge)
+        return out
 
     @app.get("/about", dependencies=[Depends(guard)])
     def about():
@@ -295,15 +302,21 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                 if cid and _CONTENT_ID.fullmatch(cid):
                     atts_by_cid.setdefault(cid, att)
 
+        resolved: dict[str, str | None] = {}
+
         def resolve_cid(cid: str) -> str | None:
             att = atts_by_cid.get(cid)
             if att is None:
                 return None
-            try:
-                uri = inline_fn(message_id, att["id"])
-            except Exception:
-                return None
-            return uri if uri and _INLINE_URI.fullmatch(uri) else None
+            # One read per Content-ID, success or failure: a mail with a thousand
+            # <img src="cid:a"> must not make a thousand reads (MAIL-40).
+            if cid not in resolved:
+                try:
+                    uri = inline_fn(message_id, att["id"])
+                except Exception:
+                    uri = None
+                resolved[cid] = uri if uri and _INLINE_URI.fullmatch(uri) else None
+            return resolved[cid]
 
         html, blocked = sanitize_html_report(m["body_html"] or "", allow_remote=allow_remote,
                                              resolve_cid=resolve_cid if atts_by_cid else None)

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import hashlib
+import hmac
 import json
 import os
 import pathlib
@@ -16,6 +18,25 @@ def new_api_token() -> str:
     SecretStoreError when the secret store is unreadable (nothing is changed)."""
     secret_file.delete(_TOKEN_KEY)
     return secrets.token_urlsafe(32)
+
+
+def health_proof(token: str, challenge: str) -> str:
+    """What /health answers to a challenge: only the process that holds the
+    token of this launch can compute it, so a program that grabbed the port
+    first cannot pass for the Maily server."""
+    return hmac.new(token.encode(), challenge.encode(), hashlib.sha256).hexdigest()
+
+
+def remove_runtime_file(path, token: str) -> None:
+    """Deletes runtime.json when it is still the one of this launch (same
+    token): a later launch's file is left alone."""
+    path = pathlib.Path(path)
+    try:
+        data = read_runtime_file(path)
+        if data and data.get("token") == token:
+            path.unlink()
+    except (OSError, ValueError):
+        pass
 
 
 def write_runtime_file(path, host: str, port: int, token: str | None = None) -> dict:

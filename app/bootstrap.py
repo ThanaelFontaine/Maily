@@ -15,14 +15,42 @@ def free_port() -> int:
     return port
 
 
-def wait_for_health(base_url, timeout=15.0, interval=0.3, _sleep=time.sleep, _opener=None):
+def bind_socket() -> socket.socket:
+    """A socket bound to a free port of 127.0.0.1 that stays ours: it is handed
+    to uvicorn, so no other program can take the port between the choice and
+    the start of the server."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", 0))
+    except BaseException:
+        s.close()
+        raise
+    return s
+
+
+def wait_for_health(base_url, timeout=15.0, interval=0.3, _sleep=time.sleep, _opener=None, token=None):
+    """True once the server answers /health. With a token, the answer must also
+    carry the proof of this launch (core.runtime.health_proof): a server that
+    does not hold the token does not count."""
     opener = _opener or urllib.request.urlopen
     attempts = int(timeout / interval) + 1
     for _ in range(attempts):
         try:
-            with opener(base_url + "/health", timeout=2) as resp:
-                if getattr(resp, "status", 200) == 200:
-                    return True
+            if token is None:
+                with opener(base_url + "/health", timeout=2) as resp:
+                    if getattr(resp, "status", 200) == 200:
+                        return True
+            else:
+                import json
+                import secrets
+                from core import runtime
+                challenge = secrets.token_hex(16)
+                req = urllib.request.Request(base_url + "/health", headers={"X-Maily-Challenge": challenge})
+                with opener(req, timeout=2) as resp:
+                    if getattr(resp, "status", 200) == 200:
+                        proof = json.loads(resp.read(4096)).get("proof", "")
+                        if secrets.compare_digest(str(proof), runtime.health_proof(token, challenge)):
+                            return True
         except Exception:
             pass
         _sleep(interval)
@@ -146,12 +174,15 @@ def _frontend_dir() -> pathlib.Path:
     return pathlib.Path(__file__).resolve().parent.parent / "frontend"
 
 
-def _start_server(app, port):
+def _start_server(app, port, sock=None):
+    """Starts uvicorn in a thread. With `sock` (bind_socket), the server serves
+    on that very socket instead of binding the port again."""
     import uvicorn
 
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
+    target = (lambda: server.run(sockets=[sock])) if sock is not None else server.run
+    thread = threading.Thread(target=target, daemon=True)
     thread.start()
     return server
 
@@ -449,10 +480,11 @@ def run():
                      eml_fn=make_eml_fn(store),
                      add_imap_fn=make_add_imap_fn(store))
 
-    port = free_port()
-    _start_server(app, port)
+    sock = bind_socket()
+    port = sock.getsockname()[1]
+    _start_server(app, port, sock)
     base = f"http://127.0.0.1:{port}"
-    if not wait_for_health(base):
+    if not wait_for_health(base, token=token):
         raise RuntimeError("The local server did not start in time.")
     runtime.write_runtime_file(layout["runtime_json"], "127.0.0.1", port, token=token)
     # Automatic sync of every mailbox while the window is open
@@ -475,7 +507,11 @@ def run():
     # Persistent storage (no private mode). Preferences do not rely on it (see
     # core/prefs.py), but cookies and caches are kept between launches.
     storage = str(paths.runtime_dir() / "webview")
-    webview.start(private_mode=False, storage_path=storage)
+    try:
+        webview.start(private_mode=False, storage_path=storage)
+    finally:
+        # The token of this launch dies with it: runtime.json is removed on exit.
+        runtime.remove_runtime_file(layout["runtime_json"], token)
 
 
 def launch_url(base: str, token: str) -> str:
