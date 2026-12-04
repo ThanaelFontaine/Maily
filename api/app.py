@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from core import runtime
 from core.sanitize import sanitize_html_report
 
 # Hosts accepted in the Host header (DNS rebinding protection).
@@ -90,8 +91,14 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
         return [dict(r) for r in rs]
 
     @app.get("/health")
-    def health():
-        return {"status": "ok"}
+    def health(request: Request):
+        out = {"status": "ok"}
+        # The launcher sends a random challenge; the answer proves that this is
+        # the server of this launch (it needs the launch token).
+        challenge = request.headers.get("x-maily-challenge")
+        if challenge and len(challenge) <= 128:
+            out["proof"] = runtime.health_proof(token, challenge)
+        return out
 
     @app.get("/about", dependencies=[Depends(guard)])
     def about():

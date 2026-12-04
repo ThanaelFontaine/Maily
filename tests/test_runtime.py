@@ -110,3 +110,19 @@ def test_runtime_file_no_fd_leak_on_fchmod_error(tmp_path, monkeypatch):
     if os.path.exists("/dev/fd"):
         fd_count_after = len(os.listdir("/dev/fd"))
         assert fd_count_after == fd_count_before, "fd leak detected"
+
+
+def test_remove_runtime_file_only_removes_the_file_of_this_launch(tmp_path):
+    p = tmp_path / "runtime.json"
+    runtime.write_runtime_file(p, "127.0.0.1", 5000, token="mine")
+    runtime.remove_runtime_file(p, "someone-else")
+    assert p.exists()
+    runtime.remove_runtime_file(p, "mine")
+    assert not p.exists()
+    runtime.remove_runtime_file(p, "mine")        # already gone: no error
+
+
+def test_health_proof_depends_on_token_and_challenge():
+    a = runtime.health_proof("t1", "c")
+    assert a == runtime.health_proof("t1", "c")
+    assert a != runtime.health_proof("t2", "c") and a != runtime.health_proof("t1", "d")
