@@ -110,10 +110,11 @@ def _window_check(data_dir: pathlib.Path, give_up) -> str:
     store = Store(Database(data_dir / "window.sqlite"))
     token = secrets.token_urlsafe(16)
     app = create_app(store, token, frontend_dir=bootstrap._frontend_dir())
-    port = bootstrap.free_port()
-    bootstrap._start_server(app, port)
+    sock = bootstrap.bind_socket()
+    port = sock.getsockname()[1]
+    bootstrap._start_server(app, port, sock)
     base = f"http://127.0.0.1:{port}"
-    if not bootstrap.wait_for_health(base):
+    if not bootstrap.wait_for_health(base, token=token):
         raise RuntimeError("the local server did not start")
 
     result: dict = {}

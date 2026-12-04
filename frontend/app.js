@@ -192,15 +192,24 @@ function esc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// An address header comes from a mail: cut to 1000 characters, then read with
+// indexOf (no regular expression that can take quadratic time on it).
 function fromName(addr) {
   if (!addr) return tr("message.unknownSender");
-  const m = addr.match(/^\s*"?([^"<]+?)"?\s*<.+>/);
-  return (m ? m[1] : addr).trim();
+  addr = String(addr).slice(0, 1000).trim();
+  const lt = addr.lastIndexOf("<");
+  if (lt > 0 && addr.endsWith(">")) {
+    const name = addr.slice(0, lt).trim().replace(/^"+|"+$/g, "").trim();
+    if (name) return name;
+  }
+  return addr;
 }
 
 function emailOnly(addr) {
-  const m = (addr || "").match(/<([^>]+)>/);
-  return (m ? m[1] : addr || "").trim();
+  addr = String(addr || "").slice(0, 1000);
+  const lt = addr.lastIndexOf("<");
+  const gt = addr.indexOf(">", lt + 1);
+  return (lt >= 0 && gt > lt + 1 ? addr.slice(lt + 1, gt) : addr).trim();
 }
 
 // Time today, short date otherwise, in the active interface language.
