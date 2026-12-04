@@ -15,7 +15,8 @@ from typing import Callable
 # Folders (under the home folder) where the MCP tools may write.
 ALLOWED_ROOTS = ("Downloads", "Desktop", "Documents")
 
-MAX_NAME = 150
+MAX_NAME = 150          # characters
+MAX_BYTES = 200         # UTF-8 bytes: APFS and ext4 stop at 255 per name (MAIL-26)
 MAX_EXT = 16
 MAX_SUFFIX = 99
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*]')
@@ -31,6 +32,11 @@ def _split_ext(name: str) -> tuple[str, str]:
     if not dot or not stem or len(ext) + 1 > MAX_EXT:
         return name, ""
     return stem, "." + ext
+
+
+def _cut_bytes(text: str, limit: int) -> str:
+    """text cut to at most `limit` UTF-8 bytes, on a character boundary."""
+    return text.encode("utf-8")[: max(limit, 0)].decode("utf-8", "ignore")
 
 
 def safe_filename(name: str | None, default: str = "attachment") -> str:
@@ -49,6 +55,7 @@ def safe_filename(name: str | None, default: str = "attachment") -> str:
         stem = "_" + stem
     if len(stem) + len(ext) > MAX_NAME:
         stem = stem[: MAX_NAME - len(ext)]
+    stem = _cut_bytes(stem, MAX_BYTES - len(ext.encode("utf-8")))
     name = (stem + ext).rstrip(". ")
     return name or default
 

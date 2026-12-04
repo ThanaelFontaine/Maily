@@ -295,15 +295,21 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                 if cid and _CONTENT_ID.fullmatch(cid):
                     atts_by_cid.setdefault(cid, att)
 
+        resolved: dict[str, str | None] = {}
+
         def resolve_cid(cid: str) -> str | None:
             att = atts_by_cid.get(cid)
             if att is None:
                 return None
-            try:
-                uri = inline_fn(message_id, att["id"])
-            except Exception:
-                return None
-            return uri if uri and _INLINE_URI.fullmatch(uri) else None
+            # One read per Content-ID, success or failure: a mail with a thousand
+            # <img src="cid:a"> must not make a thousand reads (MAIL-40).
+            if cid not in resolved:
+                try:
+                    uri = inline_fn(message_id, att["id"])
+                except Exception:
+                    uri = None
+                resolved[cid] = uri if uri and _INLINE_URI.fullmatch(uri) else None
+            return resolved[cid]
 
         html, blocked = sanitize_html_report(m["body_html"] or "", allow_remote=allow_remote,
                                              resolve_cid=resolve_cid if atts_by_cid else None)
