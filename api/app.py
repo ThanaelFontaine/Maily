@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from core import runtime
 from core.sanitize import sanitize_html_report
 
 # Hosts accepted in the Host header (DNS rebinding protection).
@@ -68,6 +69,19 @@ class ImapConnectPayload(BaseModel):
     port: int = 993
 
 
+# Content Security Policy of the main page (MAIL-21 point 3). No inline script and
+# no inline event handler exist in the interface, so scripts come from the
+# server only ('unsafe-eval' stays: pywebview's evaluate_js, which the window
+# self-check of the CI relies on, wraps its code in eval). Inline styles stay (style attributes of the interface). Images:
+# the reading frame is an iframe whose document inherits this policy, and its
+# own policy (see buildDoc in app.js) already limits remote images to when the
+# user allows them; the page therefore lets http(s) images through and the
+# frame's policy narrows them again.
+_PAGE_CSP = ("default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+             "img-src 'self' data: https: http:; connect-src 'self'; frame-src 'self' about:; "
+             "object-src 'none'; base-uri 'none'; form-action 'none'")
+
+
 def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                download_fn=None, inline_fn=None, labels_fn=None, frontend_dir=None,
                glass_fn=None, glass_get_fn=None, add_google_fn=None,
@@ -90,8 +104,14 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
         return [dict(r) for r in rs]
 
     @app.get("/health")
-    def health():
-        return {"status": "ok"}
+    def health(request: Request):
+        out = {"status": "ok"}
+        # The launcher sends a random challenge; the answer proves that this is
+        # the server of this launch (it needs the launch token).
+        challenge = request.headers.get("x-maily-challenge")
+        if challenge and len(challenge) <= 128:
+            out["proof"] = runtime.health_proof(token, challenge)
+        return out
 
     @app.get("/about", dependencies=[Depends(guard)])
     def about():
@@ -295,15 +315,21 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                 if cid and _CONTENT_ID.fullmatch(cid):
                     atts_by_cid.setdefault(cid, att)
 
+        resolved: dict[str, str | None] = {}
+
         def resolve_cid(cid: str) -> str | None:
             att = atts_by_cid.get(cid)
             if att is None:
                 return None
-            try:
-                uri = inline_fn(message_id, att["id"])
-            except Exception:
-                return None
-            return uri if uri and _INLINE_URI.fullmatch(uri) else None
+            # One read per Content-ID, success or failure: a mail with a thousand
+            # <img src="cid:a"> must not make a thousand reads (MAIL-40).
+            if cid not in resolved:
+                try:
+                    uri = inline_fn(message_id, att["id"])
+                except Exception:
+                    uri = None
+                resolved[cid] = uri if uri and _INLINE_URI.fullmatch(uri) else None
+            return resolved[cid]
 
         html, blocked = sanitize_html_report(m["body_html"] or "", allow_remote=allow_remote,
                                              resolve_cid=resolve_cid if atts_by_cid else None)
@@ -346,6 +372,53 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
         cd = f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{utf8_star}"
         return Response(content=data, media_type="application/octet-stream",
                         headers={"Content-Disposition": cd})
+
+    def _save_from_mail(data: bytes, filename: str) -> dict:
+        """Writes a file that comes from a mail in the Downloads folder, by the
+        one writing point that marks it as coming from the internet. The window
+        saves files here: the web view's own download is off. The answer and the
+        errors carry no path (the name and the folder come from the disk and the
+        mail)."""
+        from core import filenames, quarantine
+        try:
+            path, status = filenames.save_from_mail(None, filename, data)
+        except filenames.DestinationNotAllowed:
+            raise _fail(403, "dest_path_not_allowed", "the Downloads folder is not allowed")
+        except quarantine.QuarantineFailed:
+            raise _fail(500, "quarantine_failed",
+                        "the file could not be marked as coming from the internet, "
+                        "so it was not saved")
+        except PermissionError:
+            raise _fail(403, "folder_access_denied", "access to the folder was refused")
+        except OSError:
+            raise _fail(500, "save_failed", "could not save the file")
+        return {"name": path.name, "folder": path.parent.name, "quarantine": status}
+
+    @app.post("/messages/{message_id}/attachments/{att_id}/save", dependencies=[Depends(guard)])
+    def save_att(message_id: int, att_id: int):
+        if download_fn is None:
+            raise _fail(501, "not_available", "download not wired")
+        if store.get_message(message_id) is None:
+            raise _fail(404, "message_not_found", "not found")
+        if not any(a["id"] == att_id for a in store.list_attachments(message_id)):
+            raise _fail(404, "attachment_not_found", "not found")
+        try:
+            data, _mime, filename = download_fn(message_id, att_id)
+        except Exception:
+            raise _fail(502, "download_failed", "download failed")
+        return _save_from_mail(data, filename or "attachment")
+
+    @app.post("/messages/{message_id}/eml/save", dependencies=[Depends(guard)])
+    def save_eml(message_id: int):
+        if eml_fn is None:
+            raise _fail(501, "not_available", "eml export not wired")
+        if store.get_message(message_id) is None:
+            raise _fail(404, "message_not_found", "not found")
+        try:
+            data, filename = eml_fn(message_id)
+        except Exception:
+            raise _fail(502, "eml_failed", ".eml export failed")
+        return _save_from_mail(data, filename or f"message-{message_id}.eml")
 
     @app.get("/search", dependencies=[Depends(guard)])
     def search(q: str, account_id: int | None = None, limit: int = 50):
@@ -400,6 +473,7 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                 raise _fail(403, "unauthorized", "host not allowed")
             # The token is never served: the app hands it to its own window
             # in the launch address (see app/bootstrap.py).
-            return HTMLResponse((fd / "index.html").read_text(encoding="utf-8"))
+            return HTMLResponse((fd / "index.html").read_text(encoding="utf-8"),
+                                headers={"Content-Security-Policy": _PAGE_CSP})
 
     return app

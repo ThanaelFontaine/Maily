@@ -1,6 +1,6 @@
 [project]
 name = "maily"
-version = "0.10.1"
+version = "0.10.2"
 description = "One local MCP bridge from all your Gmail and IMAP mailboxes to every AI assistant on your computer, with a mail window."
 readme = "README.md"
 license = "LicenseRef-PolyForm-Shield-1.0.0"
@@ -81,3 +81,7 @@ build-backend = "setuptools.build_meta"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    # Tests the CI also runs on Windows (job pytest-windows): the others check POSIX permissions.
+    "windows: also run on Windows by the CI (pytest -m windows)",
+]

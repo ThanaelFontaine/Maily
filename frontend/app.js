@@ -192,15 +192,24 @@ function esc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// An address header comes from a mail: cut to 1000 characters, then read with
+// indexOf (no regular expression that can take quadratic time on it).
 function fromName(addr) {
   if (!addr) return tr("message.unknownSender");
-  const m = addr.match(/^\s*"?([^"<]+?)"?\s*<.+>/);
-  return (m ? m[1] : addr).trim();
+  addr = String(addr).slice(0, 1000).trim();
+  const lt = addr.lastIndexOf("<");
+  if (lt > 0 && addr.endsWith(">")) {
+    const name = addr.slice(0, lt).trim().replace(/^"+|"+$/g, "").trim();
+    if (name) return name;
+  }
+  return addr;
 }
 
 function emailOnly(addr) {
-  const m = (addr || "").match(/<([^>]+)>/);
-  return (m ? m[1] : addr || "").trim();
+  addr = String(addr || "").slice(0, 1000);
+  const lt = addr.lastIndexOf("<");
+  const gt = addr.indexOf(">", lt + 1);
+  return (lt >= 0 && gt > lt + 1 ? addr.slice(lt + 1, gt) : addr).trim();
 }
 
 // Time today, short date otherwise, in the active interface language.
@@ -637,39 +646,29 @@ async function renderAttachments(id, wrap) {
     `<button class="att-chip" data-att="${a.id}">${ico("paperclip")} ${esc(a.filename) || esc(tr("message.attachmentFallback"))}` +
     `<span class="att-size">${fmtSize(a.size)}</span></button>`).join("");
   wrap.querySelectorAll(".att-chip").forEach((btn) => {
-    const att = real.find((x) => String(x.id) === btn.dataset.att);
-    btn.onclick = () => downloadAttachment(id, btn.dataset.att, att);
+    btn.onclick = () => downloadAttachment(id, btn.dataset.att);
   });
 }
 
-async function downloadAttachment(id, attId, att) {
+// The window does not download files itself (the web view's own download is
+// off): the API writes the file in the Downloads folder, marked as coming from
+// the internet, and answers with its name and the name of the folder.
+async function saveFromMail(path, okKey, failKey) {
   try {
-    const r = await fetch(`/messages/${id}/attachments/${attId}/download`, AUTH);
+    const r = await fetch(path, { method: "POST", ...AUTH });
     if (!r.ok) throw await apiFailure(r);
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = (att && att.filename) || "attachment";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-  } catch (e) { banner(errSpec("toast.downloadFailed", e)); }
+    const { name, folder } = await r.json();
+    banner(msgSpec(okKey, { name, folder }));
+  } catch (e) { banner(errSpec(failKey, e)); }
 }
 
-async function exportEml(id) {
-  try {
-    const r = await fetch(`/messages/${id}/eml`, AUTH);
-    if (!r.ok) throw await apiFailure(r);
-    const blob = await r.blob();
-    const cd = r.headers.get("content-disposition") || "";
-    const m = cd.match(/filename\*=UTF-8''([^;]+)/i) || cd.match(/filename="([^"]+)"/i);
-    const name = m ? decodeURIComponent(m[1]) : `message-${id}.eml`;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-    banner(msgSpec("toast.emlExported", { name }));
-  } catch (e) { banner(errSpec("toast.emlFailed", e)); }
+function downloadAttachment(id, attId) {
+  return saveFromMail(`/messages/${id}/attachments/${attId}/save`,
+    "toast.attachmentSaved", "toast.downloadFailed");
+}
+
+function exportEml(id) {
+  return saveFromMail(`/messages/${id}/eml/save`, "toast.emlExported", "toast.emlFailed");
 }
 
 function openSingle(id) { state.tabs = []; openMessage(id); }
@@ -818,7 +817,7 @@ async function openMessage(id) {
 
   const frame = document.createElement("iframe");
   frame.className = "read-frame";
-  frame.setAttribute("sandbox", "");
+  frame.setAttribute("sandbox", "allow-popups");
   frame.title = m.subject || tr("message.noSubject");
   read.appendChild(frame);
 

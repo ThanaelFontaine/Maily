@@ -5,6 +5,10 @@ import pytest
 
 from core import filenames as F
 
+# Also run on Windows by the CI (job pytest-windows, `pytest -m windows`): the tests
+# of POSIX modes and links skip themselves there.
+pytestmark = pytest.mark.windows
+
 
 @pytest.mark.parametrize("raw,expected", [
     ("../x", "x"),
@@ -44,6 +48,12 @@ def test_trailing_dot_and_space_removed():
 def test_long_name_is_cut_and_keeps_extension():
     n = F.safe_filename("a" * 300 + ".pdf")
     assert len(n) <= F.MAX_NAME and n.endswith(".pdf")
+
+
+def test_long_name_is_cut_in_bytes_not_in_characters():
+    n = F.safe_filename("\U0001F600" * 140 + ".pdf")          # 140 emojis = 560 bytes
+    assert len(n.encode("utf-8")) <= F.MAX_BYTES and n.endswith(".pdf")
+    assert n.removesuffix(".pdf") == "\U0001F600" * (len(n) - 4)   # cut on a character boundary
 
 
 def test_write_new_never_overwrites(tmp_path):
@@ -95,12 +105,12 @@ def test_existing_allowed_folder(home):
 
 
 def test_new_nested_path_in_documents_is_created(home):
-    folder, name = F.resolve_destination("~/Documents/sous/dossier", "f.pdf")
-    assert folder == home / "Documents" / "sous" and folder.is_dir() and name == "dossier"
+    folder, name = F.resolve_destination("~/Documents/sous/dossier.pdf", "f.pdf")
+    assert folder == home / "Documents" / "sous" and folder.is_dir() and name == "dossier.pdf"
 
 
 def test_file_path_inside_downloads(home):
-    folder, name = F.resolve_destination("~/Downloads/x.pdf", "other")
+    folder, name = F.resolve_destination("~/Downloads/x.pdf", "other.pdf")
     assert folder == home / "Downloads" and name == "x.pdf"
 
 

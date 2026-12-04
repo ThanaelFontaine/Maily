@@ -55,7 +55,7 @@ tests/                pytest suite (network and real data never used)
 5. **API token.** A new random token (`secrets.token_urlsafe(32)`) is generated at each launch and written only to `runtime.json` (`0600`); a token left in `secrets.enc` by an older version is removed. If the secret store cannot be read, Maily stops with a clear message (on stderr and in a small window) and writes nothing.
 6. **Local API.** FastAPI is started by uvicorn in a thread, on `127.0.0.1` and a free random port. When `/health` answers, `runtime.json` is written (`0600`) with `host`, `port`, `base_url`, `schema_version` and `token`.
 7. **Auto sync.** A background thread syncs every account at startup and then every `MAILY_POLL_INTERVAL_SECONDS` (180 s, minimum 60 s). A single lock is shared with the Sync button, so two syncs never overlap. Each pass records `last_sync_at` and `last_sync_error` in `sync_state`.
-8. **Window.** pywebview opens the page served by the local API. The window receives the per-launch API token in its launch address (`/#k=<token>`); the page keeps it in `sessionStorage` and removes it from the address bar, and the API never serves it. On macOS, the window is transparent with native vibrancy (used by the Glassmorphism theme); other themes paint an opaque background.
+8. **Window.** pywebview opens the page served by the local API. The window receives the per-launch API token in its launch address (`/#k=<token>`); the page keeps it in `sessionStorage` and removes it from the address bar, and the API never serves it. On macOS, the window is transparent with native vibrancy (used by the Glassmorphism theme); other themes paint an opaque background. The window saves attachments and `.eml` files through the `save` routes of the API, not through the web view's own download (`ALLOW_DOWNLOADS` stays off), so that every file written from a mail goes through the same marked write.
 
 ## Data model
 
@@ -114,7 +114,7 @@ See [SECURITY.md](../SECURITY.md) for the threat model. Key mechanisms:
   - Every read-modify-write holds an exclusive lock on `secrets.lock` (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows) plus a thread lock, because the app, the MCP server and scripts may run at the same time.
   - A store that cannot be decrypted, or a missing key next to existing secrets, raises `SecretStoreError`: nothing is written, so tokens are never silently erased.
 - **Local API guard:** every endpoint except `/health` requires `Authorization: Bearer <token>`, and requests whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` are rejected (DNS rebinding protection). The test suite adds `testserver` (FastAPI's TestClient host) through `tests/conftest.py`; production never accepts it.
-- **HTML:** `core/sanitize.py` uses nh3 with an allow-list of tags, attributes and CSS properties (no `position`, no `background` images, no `url()`), strips `javascript:`, `vbscript:` and `data:` links, and removes every remote resource unless remote content is allowed. The frontend then renders the result in an `<iframe sandbox="">` (no scripts, no same-origin access).
+- **HTML:** `core/sanitize.py` uses nh3 with an allow-list of tags, attributes and CSS properties (no `position`, no `background` images, no `url()`), strips `javascript:`, `vbscript:` and `data:` links, and removes every remote resource unless remote content is allowed. The frontend then renders the result in an `<iframe sandbox="allow-popups">` (no scripts, no same-origin access, new windows only). Links are forced to `target="_blank"` by the sanitizer and relative links are removed, so a click never loads a page in place of the reading frame. The main page is served with a Content Security Policy (`_PAGE_CSP` in `api/app.py`).
 
 ## Local HTTP API
 
@@ -137,6 +137,7 @@ Base URL and token: `runtime.json` in the data folder. All endpoints except `/he
 | `GET /messages/{id}/eml` | Raw message as `.eml` |
 | `GET /messages/{id}/attachments` | Attachment list |
 | `GET /messages/{id}/attachments/{att_id}/download` | Attachment content |
+| `POST /messages/{id}/attachments/{att_id}/save` and `POST /messages/{id}/eml/save` | The window's way to save a file: written in `~/Downloads` by `core.filenames.save_from_mail` (cleaned name, never over a file, marked as coming from the internet), answer `{name, folder, quarantine}` without the path. Errors: `dest_path_not_allowed` (403), `folder_access_denied` (403), `quarantine_failed` and `save_failed` (500), `download_failed` / `eml_failed` (502) |
 | `POST /messages/{id}/modify` | `{add_labels, remove_labels}` (for example remove `UNREAD` or `INBOX`) |
 | `POST /messages/{id}/trash` and `/untrash` | Move to / restore from trash |
 | `GET /threads`, `GET /threads/{thread_id}` | Threads |

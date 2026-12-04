@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- The window's page carries a Content Security Policy (scripts from the local server only, no object, base URL or form, connections to itself only). The links of a mail open in a new window (`target="_blank"`, reading frame `sandbox="allow-popups"`) and relative links are removed, so a click can no longer show a page in place of the reading frame, with no address bar (MAIL-21).
+- The local server now serves on the very socket Maily bound, so no other program can take its port in between; `/health` answers a challenge with a proof that needs the launch token, and Maily refuses a server that does not give it. `runtime.json`, which holds the token of a launch, is deleted when the window closes. Reading the sender and the preview of a mail takes linear time whatever the header or the HTML (MAIL-21).
+- Log redaction is complete (MAIL-23): the keys `pass`, `passwd`, `pwd`, `secret` and `id_token` are covered, a quoted value with spaces and an `Authorization` header are redacted whole, and the records of every logger of the process (uvicorn, the Google libraries) are redacted, not only those of Maily. A badly formed log call never raises because of it.
+- A file name saved from a mail is capped at 200 bytes of UTF-8, cut on a character boundary, so that a name made of long characters can no longer make the save fail (MAIL-26).
+- An attachment whose download finishes after its account was disconnected no longer leaves a file in the data folder (MAIL-37).
+- A mail that uses the same inline image many times makes one read of that image, not one per reference (MAIL-40).
+- Files that `maily_download_attachment` and `maily_export_eml` write are now marked as coming from the internet before their content is written: the quarantine properties on macOS (agent `Maily`), a `Zone.Identifier` stream with `ZoneId=3` on Windows. Where the system has no such mark (Linux, a Windows volume without named streams) the file is written as before. If a supported mark cannot be set, nothing is saved (`quarantine_failed`). The mark is not a virus scan (MAIL-25).
+- `dest_path` can no longer change the extension of the saved file, and write errors no longer reveal the full path (`save_failed`, `download_failed`, `export_failed`).
+
+### Fixed
+
+- Saving an attachment or a message as `.eml` from the app window now works, and on macOS and Windows the saved file is marked as coming from the internet like the files of the MCP tools. The window used to rely on the web view's own download, which Maily keeps off (the web view cancels the download), so nothing was saved on macOS and Windows; it now calls new local API routes (`POST /messages/{id}/attachments/{att_id}/save`, `POST /messages/{id}/eml/save`) that write in Downloads and say where the file went, in the five languages (MAIL-25).
+
+### Changed
+
+- The CI check of the workflows compares matrix keys without regard to case, as GitHub does, and refuses any file of the workflows folder that is not `.yml` or `.yaml` (MAIL-38).
+- The CI also runs the tests marked `windows` on a Windows machine (job `pytest-windows`, `pytest -m windows`). It only runs in the CI; nothing changes in how Maily works (MAIL-25).
+
+## [0.10.2] - 2026-11-27
+
+A corrective release that follows 0.10.1: two security fixes (a crafted Content-ID in the reading pane, the release workflow's write token) and a Windows launch fix. Nothing else changes in how Maily works.
+
 ### Fixed
 
 - On Windows, writing `runtime.json` at launch called `os.fchmod`, which does not exist there before Python 3.13: the call is now guarded for POSIX, like the other private-file writes. Nothing changes on macOS and Linux, where the file stays `0600` (MAIL-22).
@@ -13,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The CI refuses a workflow that names a runner of our own or an action not pinned by a full commit SHA (`scripts/check_workflows.py`, in the `check-text` job). The workflows already complied; the check keeps them so.
+- Two GitHub Actions updated: `actions/checkout` 7.0.1 and `astral-sh/setup-uv` 10.3.3 (Dependabot). They only run in the CI.
 
 ### Security
 
@@ -285,7 +310,8 @@ First open-source release: a new default look, a single settings panel, a harden
 - Local HTTP API with token and host checks, stable `v1_*` SQL views, `runtime.json`, and a ready-made Python client.
 - PyInstaller packaging for macOS, Linux and Windows.
 
-[Unreleased]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.2...HEAD
+[0.10.2]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/ThanaelFontaine/Maily/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/ThanaelFontaine/Maily/compare/v0.9.1...v0.9.2
