@@ -10,7 +10,7 @@ _SECRET_KEYS = (r"(?:access_token|refresh_token|id_token|client_secret|secret|au
 # scheme and its credential, or everything up to the next separator.
 _KV = re.compile(
     rf'(?i)(?<![A-Za-z0-9])({_SECRET_KEYS}["\']?\s*[:=]\s*)'
-    r'((?:bearer|basic)\s+[^\s"\',}]+|"[^"]*"|\'[^\']*\'|[^\s"\',}]+)')
+    r'((?:bearer|basic)\s+[^\s"\',}]+|"[^"]*"|\'[^\']*\'|["\'][^\s"\',}]*|[^\s"\',}]+)')
 _LONGB64 = re.compile(r'\b[A-Za-z0-9_\-]{40,}\b')
 _REDACTED = "***REDACTED***"
 
@@ -20,10 +20,21 @@ def redact(msg: str) -> str:
     return _LONGB64.sub(_REDACTED, msg)
 
 
+def _redact_record(record: logging.LogRecord) -> None:
+    """Replaces the message of a record by its redacted text. A badly formed
+    call (two %s for one argument) must not raise where the log call is made:
+    the raw text is then redacted and the arguments are dropped."""
+    try:
+        text = record.getMessage()
+    except Exception:
+        text = str(record.msg)
+    record.msg = redact(text)
+    record.args = None
+
+
 class RedactionFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = redact(record.getMessage())
-        record.args = None
+        _redact_record(record)
         return True
 
 
@@ -37,8 +48,7 @@ def _redact_every_logger() -> None:
 
     def make_record(*args, **kwargs):
         record = factory(*args, **kwargs)
-        record.msg = redact(record.getMessage())
-        record.args = None
+        _redact_record(record)
         return record
 
     make_record._maily_redacts = True

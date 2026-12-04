@@ -64,3 +64,21 @@ def test_configure_writes_file(tmp_path):
     content = (tmp_path / "maily.log").read_text()
     assert "1//0secretTOKENvalue999" not in content
     assert "REDACTED" in content
+
+
+def test_a_badly_formed_log_call_does_not_raise_and_is_still_redacted(tmp_path):
+    configure_logging(tmp_path, level="INFO")
+    log = logging.getLogger("maily.test")
+    log.info("two placeholders %s %s password=hunter2", "one")          # TypeError in getMessage
+    log.info("no placeholder token=abcdef123456", "extra argument")       # TypeError too
+    for h in logging.getLogger("maily").handlers:
+        h.flush()
+    content = (tmp_path / "maily.log").read_text()
+    assert "hunter2" not in content and "abcdef123456" not in content
+    assert "two placeholders" in content
+
+
+def test_an_unclosed_quote_is_redacted_like_before():
+    for text in ('password="hunter2', "token='hunter2 next=1", 'secret="hunter2'):
+        assert "hunter2" not in _apply(text)
+    assert "next=1" in _apply("token='hunter2 next=1")
