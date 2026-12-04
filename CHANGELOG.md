@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The window's page carries a Content Security Policy (scripts from the local server only, no object, base URL or form, connections to itself only). The links of a mail open in a new window (`target="_blank"`, reading frame `sandbox="allow-popups"`) and relative links are removed, so a click can no longer show a page in place of the reading frame, with no address bar (MAIL-21).
+- The local server now serves on the very socket Maily bound, so no other program can take its port in between; `/health` answers a challenge with a proof that needs the launch token, and Maily refuses a server that does not give it. `runtime.json`, which holds the token of a launch, is deleted when the window closes. Reading the sender and the preview of a mail takes linear time whatever the header or the HTML (MAIL-21).
 - Log redaction is complete (MAIL-23): the keys `pass`, `passwd`, `pwd`, `secret` and `id_token` are covered, a quoted value with spaces and an `Authorization` header are redacted whole, and the records of every logger of the process (uvicorn, the Google libraries) are redacted, not only those of Maily. A badly formed log call never raises because of it.
 - A file name saved from a mail is capped at 200 bytes of UTF-8, cut on a character boundary, so that a name made of long characters can no longer make the save fail (MAIL-26).
 - An attachment whose download finishes after its account was disconnected no longer leaves a file in the data folder (MAIL-37).

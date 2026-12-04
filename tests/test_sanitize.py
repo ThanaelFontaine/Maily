@@ -80,3 +80,19 @@ def test_report_counts_blocked_remote_resources():
 def test_report_empty_html():
     from core.sanitize import sanitize_html_report
     assert sanitize_html_report("") == ("", 0)
+
+
+def test_links_open_in_a_new_window_never_in_the_frame():
+    out = sanitize_html('<a href="https://example.com/x" target="_self">go</a>')
+    assert 'target="_blank"' in out and "_self" not in out and "noopener" in out
+
+
+def test_relative_links_are_removed():
+    out = sanitize_html('<a href="/messages/1/html">go</a><a href="page.html">p</a>')
+    assert "href" not in out
+
+
+def test_the_reading_frame_may_only_open_windows():
+    import pathlib
+    js = (pathlib.Path(__file__).resolve().parent.parent / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert 'frame.setAttribute("sandbox", "allow-popups")' in js

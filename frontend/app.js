@@ -817,7 +817,7 @@ async function openMessage(id) {
 
   const frame = document.createElement("iframe");
   frame.className = "read-frame";
-  frame.setAttribute("sandbox", "");
+  frame.setAttribute("sandbox", "allow-popups");
   frame.title = m.subject || tr("message.noSubject");
   read.appendChild(frame);
 

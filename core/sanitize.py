@@ -57,6 +57,10 @@ def sanitize_html_report(html: str, allow_remote: bool = False,
         # Links: never data:/javascript:/vbscript: (phishing/XSS)
         if attr == "href" and low.startswith(("data:", "javascript:", "vbscript:")):
             return None
+        # A link must be absolute: a relative one (or "#x") would resolve against
+        # the frame itself, never against the sender's site.
+        if attr == "href" and low and not low.startswith(("http://", "https://", "mailto:")):
+            return None
         # Resources (images...): when remote content is blocked, allow ONLY local ones
         # (cid: embedded images, data: inline images). Blocks http(s), //host and relative URLs.
         if attr in _RESOURCE_ATTRS and not allow_remote:
@@ -73,6 +77,10 @@ def sanitize_html_report(html: str, allow_remote: bool = False,
         url_schemes={"http", "https", "mailto", "cid", "data"},
         attribute_filter=attr_filter,
         link_rel="noopener noreferrer nofollow",
+        # A link never loads in the reading frame (a page dressed up as the
+        # frame, with no address bar): it opens in a new window, which the
+        # frame may create (sandbox="allow-popups") and nothing more.
+        set_tag_attribute_values={"a": {"target": "_blank"}},
     )
     return cleaned, blocked
 
