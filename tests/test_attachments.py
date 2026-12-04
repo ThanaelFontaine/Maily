@@ -52,6 +52,26 @@ def test_fetch_attachment_caches(store, tmp_path, monkeypatch):
     assert " " not in basename and "c_v.pdf" in basename
 
 
+def test_fetch_attachment_leaves_no_orphan_after_a_logout(store, tmp_path, monkeypatch):
+    acc = store.upsert_account("me@example.com")
+    mid = store.upsert_message(acc, "gX")
+    store.replace_attachments(mid, [{"filename": "cv.pdf", "mime_type": "application/pdf",
+                                     "size": 3, "gmail_attachment_id": "att1", "content_id": None}])
+    att_id = store.list_attachments(mid)[0]["id"]
+
+    class FakeClient:
+        def get_attachment(self, gid, aid):
+            # the logout purges the rows while the download is running
+            with store.db.writer() as c:
+                c.execute("DELETE FROM attachments WHERE id=?", (att_id,))
+            return {"data": base64.urlsafe_b64encode(b"PDF").decode()}
+
+    monkeypatch.setattr(svc, "build_gmail_client", lambda e: FakeClient())
+    folder = tmp_path / "attachments"
+    svc.fetch_attachment(store, "me@example.com", mid, att_id, str(folder))
+    assert list(folder.iterdir()) == []
+
+
 def test_attachments_endpoints(database):
     store = Store(database)
     a = store.upsert_account("me@example.com")

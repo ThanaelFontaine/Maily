@@ -165,6 +165,15 @@ def test_a_matrix_runner_is_resolved_and_every_value_must_be_hosted(extra):
     assert only_structure(workflow("runs-on: ${{ matrix.os }}", extra=extra))
 
 
+@pytest.mark.parametrize("extra", [
+    # the key is written in another case: GitHub reads it as the same key (MAIL-38)
+    "strategy:\n  matrix:\n    os: [ubuntu-latest]\n    include:\n      - OS: macos-mini\n",
+    "strategy:\n  matrix:\n    os: [ubuntu-latest]\n    OS: [macos-mini]\n",
+])
+def test_a_matrix_key_in_another_case_is_checked_too(extra):
+    assert only_structure(workflow("runs-on: ${{ matrix.os }}", extra=extra))
+
+
 def test_a_matrix_reference_to_a_key_that_is_not_in_the_matrix_is_refused():
     extra = "strategy:\n  matrix:\n    os: [ubuntu-latest]\n"
     assert only_structure(workflow("runs-on: ${{ matrix.runner }}", extra=extra))
@@ -306,6 +315,15 @@ def test_main_prints_ok_for_a_clean_folder_and_fails_on_a_bad_one(tmp_path, caps
     assert CW.main(folder) == 1
     out = capsys.readouterr().out
     assert "bad.yaml:" in out and "ok.yml:" not in out and "problem(s)" in out
+
+
+def test_main_refuses_a_file_that_is_not_yml_or_yaml(tmp_path, capsys):
+    folder = tmp_path / "wf"
+    folder.mkdir()
+    (folder / "ok.yml").write_text(workflow(), encoding="utf-8")
+    (folder / "capitals.YML").write_text(workflow("runs-on: macos-mini"), encoding="utf-8")
+    assert CW.main(folder) == 1
+    assert "capitals.YML: only .yml and .yaml files" in capsys.readouterr().out
 
 
 def test_main_fails_when_there_is_no_workflow(tmp_path, capsys):
