@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The window's page carries a Content Security Policy (scripts from the local server only, no object, base URL or form, connections to itself only). The links of a mail open in a new window (`target="_blank"`, reading frame `sandbox="allow-popups"`) and relative links are removed, so a click can no longer show a page in place of the reading frame, with no address bar (MAIL-21).
+- The local server now serves on the very socket Maily bound, so no other program can take its port in between; `/health` answers a challenge with a proof that needs the launch token, and Maily refuses a server that does not give it. `runtime.json`, which holds the token of a launch, is deleted when the window closes. Reading the sender and the preview of a mail takes linear time whatever the header or the HTML (MAIL-21).
 - Files that `maily_download_attachment` and `maily_export_eml` write are now marked as coming from the internet before their content is written: the quarantine properties on macOS (agent `Maily`), a `Zone.Identifier` stream with `ZoneId=3` on Windows. Where the system has no such mark (Linux, a Windows volume without named streams) the file is written as before. If a supported mark cannot be set, nothing is saved (`quarantine_failed`). The mark is not a virus scan (MAIL-25).
 - `dest_path` can no longer change the extension of the saved file, and write errors no longer reveal the full path (`save_failed`, `download_failed`, `export_failed`).
 
