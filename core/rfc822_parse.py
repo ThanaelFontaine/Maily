@@ -89,7 +89,8 @@ def _snippet(text, html):
     if not base and html:
         # very simple fallback: strip the tags to get a preview
         import re
-        base = re.sub(r"<[^>]+>", " ", html)
+        # Bounded input and no "<" inside a tag: linear time on any HTML.
+        base = re.sub(r"<[^<>]*>", " ", html[:20000])
     base = " ".join(base.split())
     return base[:200] or None
 
