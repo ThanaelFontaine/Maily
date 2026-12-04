@@ -19,6 +19,39 @@ def test_redacts_json_secret():
     assert "GOCSPX-supersecretvalue12345" not in out
 
 
+def test_redacts_a_quoted_value_with_spaces():
+    out = _apply('password="correct horse battery staple" user=me')
+    assert "horse" not in out and "staple" not in out and "user=me" in out
+
+
+def test_redacts_the_whole_authorization_header():
+    out = _apply("Authorization: Bearer abc.def.ghi next=1")
+    assert "abc.def.ghi" not in out and "next=1" in out
+
+
+def test_redacts_pass_pwd_and_secret_keys():
+    for text in ("pass=hunter2", "pwd: hunter2", "secret='hunter2'", '{"passwd": "hunter2"}'):
+        assert "hunter2" not in _apply(text)
+
+
+def test_a_key_inside_a_word_is_not_a_secret():
+    assert _apply("compass=north") == "compass=north"
+
+
+def test_redacts_the_records_of_other_loggers(tmp_path):
+    configure_logging(tmp_path, level="INFO")
+    other = logging.getLogger("uvicorn.test")
+    seen = []
+
+    class Grab(logging.Handler):
+        def emit(self, record):
+            seen.append(record.getMessage())
+
+    other.addHandler(Grab())
+    other.warning("token=abcdef123456 password=hunter2")
+    assert seen and "hunter2" not in seen[0] and "abcdef123456" not in seen[0]
+
+
 def test_keeps_normal_text():
     assert _apply("sync ok for account 3") == "sync ok for account 3"
 
