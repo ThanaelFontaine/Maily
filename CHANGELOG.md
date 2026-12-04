@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The window's page carries a Content Security Policy (scripts from the local server only, no object, base URL or form, connections to itself only). The links of a mail open in a new window (`target="_blank"`, reading frame `sandbox="allow-popups"`) and relative links are removed, so a click can no longer show a page in place of the reading frame, with no address bar (MAIL-21).
 - The local server now serves on the very socket Maily bound, so no other program can take its port in between; `/health` answers a challenge with a proof that needs the launch token, and Maily refuses a server that does not give it. `runtime.json`, which holds the token of a launch, is deleted when the window closes. Reading the sender and the preview of a mail takes linear time whatever the header or the HTML (MAIL-21).
+- Log redaction is complete (MAIL-23): the keys `pass`, `passwd`, `pwd`, `secret` and `id_token` are covered, a quoted value with spaces and an `Authorization` header are redacted whole, and the records of every logger of the process (uvicorn, the Google libraries) are redacted, not only those of Maily. A badly formed log call never raises because of it.
+- A file name saved from a mail is capped at 200 bytes of UTF-8, cut on a character boundary, so that a name made of long characters can no longer make the save fail (MAIL-26).
+- An attachment whose download finishes after its account was disconnected no longer leaves a file in the data folder (MAIL-37).
+- A mail that uses the same inline image many times makes one read of that image, not one per reference (MAIL-40).
 - Files that `maily_download_attachment` and `maily_export_eml` write are now marked as coming from the internet before their content is written: the quarantine properties on macOS (agent `Maily`), a `Zone.Identifier` stream with `ZoneId=3` on Windows. Where the system has no such mark (Linux, a Windows volume without named streams) the file is written as before. If a supported mark cannot be set, nothing is saved (`quarantine_failed`). The mark is not a virus scan (MAIL-25).
 - `dest_path` can no longer change the extension of the saved file, and write errors no longer reveal the full path (`save_failed`, `download_failed`, `export_failed`).
 
@@ -19,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The CI check of the workflows compares matrix keys without regard to case, as GitHub does, and refuses any file of the workflows folder that is not `.yml` or `.yaml` (MAIL-38).
 - The CI also runs the tests marked `windows` on a Windows machine (job `pytest-windows`, `pytest -m windows`). It only runs in the CI; nothing changes in how Maily works (MAIL-25).
 
 ## [0.10.2] - 2026-11-27
