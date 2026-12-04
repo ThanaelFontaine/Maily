@@ -69,6 +69,19 @@ class ImapConnectPayload(BaseModel):
     port: int = 993
 
 
+# Content Security Policy of the main page (MAIL-21 point 3). No inline script and
+# no inline event handler exist in the interface, so scripts come from the
+# server only ('unsafe-eval' stays: pywebview's evaluate_js, which the window
+# self-check of the CI relies on, wraps its code in eval). Inline styles stay (style attributes of the interface). Images:
+# the reading frame is an iframe whose document inherits this policy, and its
+# own policy (see buildDoc in app.js) already limits remote images to when the
+# user allows them; the page therefore lets http(s) images through and the
+# frame's policy narrows them again.
+_PAGE_CSP = ("default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+             "img-src 'self' data: https: http:; connect-src 'self'; frame-src 'self' about:; "
+             "object-src 'none'; base-uri 'none'; form-action 'none'")
+
+
 def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                download_fn=None, inline_fn=None, labels_fn=None, frontend_dir=None,
                glass_fn=None, glass_get_fn=None, add_google_fn=None,
@@ -454,6 +467,7 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                 raise _fail(403, "unauthorized", "host not allowed")
             # The token is never served: the app hands it to its own window
             # in the launch address (see app/bootstrap.py).
-            return HTMLResponse((fd / "index.html").read_text(encoding="utf-8"))
+            return HTMLResponse((fd / "index.html").read_text(encoding="utf-8"),
+                                headers={"Content-Security-Policy": _PAGE_CSP})
 
     return app

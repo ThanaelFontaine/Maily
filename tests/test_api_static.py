@@ -41,3 +41,21 @@ def test_get_account(database):
     a = store.upsert_account("me@example.com", display_name="Me")
     assert store.get_account(a)["email"] == "me@example.com"
     assert store.get_account(9999) is None
+
+
+def test_index_carries_a_content_security_policy(client):
+    csp = client.get("/").headers["content-security-policy"]
+    for part in ("default-src 'none'", "script-src 'self' 'unsafe-eval'", "object-src 'none'",
+                 "base-uri 'none'", "form-action 'none'", "connect-src 'self'"):
+        assert part in csp
+    # no inline script, whatever the rest says
+    assert "'unsafe-inline'" not in csp.split("script-src")[1].split(";")[0]
+
+
+def test_the_real_page_has_no_inline_script_or_handler():
+    """The policy forbids inline scripts: the interface must not need one."""
+    import pathlib
+    import re
+    html = (pathlib.Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r"<script(?![^>]*\bsrc=)", html)
+    assert not re.search(r"\son[a-z]+\s*=", html)
