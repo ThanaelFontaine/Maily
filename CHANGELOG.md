@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The build documentation (`docs/BUILD.md`) now says that the Linux archive is also run with `--tls-selftest` on clean systems: a real TLS connection to Google through the embedded `certifi` (MAIL-9).
+
 ## [0.10.3] - 2026-12-05
 
 A security release that follows 0.10.2: it hardens the files Maily writes from a mail, the app window, the local server and the logs. The only other changes are the saving of attachments and `.eml` files from the window, which now works on macOS and Windows, and the CI.
