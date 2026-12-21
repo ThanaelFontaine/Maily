@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-05
+
+A security release that follows 0.10.2: it hardens the files Maily writes from a mail, the app window, the local server and the logs. The only other changes are the saving of attachments and `.eml` files from the window, which now works on macOS and Windows, and the CI.
+
 ### Security
 
 - The window's page carries a Content Security Policy (scripts from the local server only, no object, base URL or form, connections to itself only). The links of a mail open in a new window (`target="_blank"`, reading frame `sandbox="allow-popups"`) and relative links are removed, so a click can no longer show a page in place of the reading frame, with no address bar (MAIL-21).
@@ -310,7 +314,8 @@ First open-source release: a new default look, a single settings panel, a harden
 - Local HTTP API with token and host checks, stable `v1_*` SQL views, `runtime.json`, and a ready-made Python client.
 - PyInstaller packaging for macOS, Linux and Windows.
 
-[Unreleased]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.3...HEAD
+[0.10.3]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/ThanaelFontaine/Maily/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/ThanaelFontaine/Maily/compare/v0.9.2...v0.10.0
