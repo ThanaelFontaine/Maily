@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import stat
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -17,10 +18,22 @@ import pytest
 
 pytest.importorskip("mcp")
 from mcp import types  # noqa: E402
-from mcp.shared.memory import create_connected_server_and_client_session  # noqa: E402
+from mcp import Client, MCPError  # noqa: E402
 
 from app import mcp_server as S  # noqa: E402
 from core import accounts_service, mcp_guard  # noqa: E402
+
+# The two ways a client can be asked: a request sent during the call (up to
+# 2025-11-25), or a question in the result of the call (2026-07-28).
+PROTOCOLS = ["legacy", "2026-07-28"]
+MODE = "legacy"
+
+
+@pytest.fixture(autouse=True, params=PROTOCOLS)
+def protocol(request, monkeypatch):
+    """Every test of this file runs with both."""
+    monkeypatch.setattr(sys.modules[__name__], "MODE", request.param)
+    return request.param
 
 
 class FakeStore:
@@ -71,14 +84,14 @@ SEND = {"profile": "alex@example.com", "to": "sam@example.net",
         "subject": "Hello", "body_text": "Body of the mail"}
 
 
-def call(tool, args, callback=None):
+def call(tool, args, callback=None, capabilities=None):
     """Runs one tool call through an in-memory client. Returns the result dict."""
     async def run():
-        async with create_connected_server_and_client_session(
-                S.mcp, elicitation_callback=callback) as client:
+        async with Client(S.mcp, elicitation_callback=callback, mode=MODE,
+                          elicitation_capabilities=capabilities) as client:
             res = await client.call_tool(tool, args)
-            if res.structuredContent is not None:
-                return res.structuredContent
+            if res.structured_content is not None:
+                return res.structured_content
             return json.loads(res.content[0].text)
     return asyncio.run(run())
 
@@ -117,7 +130,7 @@ def test_send_accepted_through_elicitation(env_and_fakes):
     for needle in ("alex@example.com", "sam@example.net", "Hello", "Body of the mail"):
         assert needle in msg
     # A flat schema: one boolean.
-    props = seen[0].requestedSchema["properties"]
+    props = seen[0].requested_schema["properties"]
     assert list(props) == ["confirm"] and props["confirm"]["type"] == "boolean"
     rows = journal_rows()
     assert rows[-1]["decision"] == "sent" and rows[-1]["approval"] == "elicitation"
@@ -135,9 +148,16 @@ def test_send_refused_by_the_human(env_and_fakes, cb, code, decision):
     assert journal_rows()[-1]["decision"] == decision
 
 
-def test_elicitation_error_is_a_refusal(env_and_fakes):
+def test_elicitation_error_is_a_refusal(env_and_fakes, protocol):
     async def broken(context, params):
         return types.ErrorData(code=types.INTERNAL_ERROR, message="boom")
+    if protocol != "legacy":
+        # The client never calls back: the question stays without an answer.
+        with pytest.RaisesGroup(MCPError, allow_unwrapped=True, flatten_subgroups=True):
+            call("maily_send", SEND, broken)
+        assert env_and_fakes.sent == []
+        assert journal_rows()[-1]["decision"] == "asked"
+        return
     out = call("maily_send", SEND, broken)
     assert out["code"] == "confirmation_unavailable"
     assert env_and_fakes.sent == []
@@ -149,7 +169,7 @@ def test_elicitation_timeout_is_a_refusal(env_and_fakes, monkeypatch):
     monkeypatch.setattr(mcp_guard, "CONFIRM_TIMEOUT_SECONDS", 0.2)
 
     async def slow(context, params):
-        await asyncio.sleep(5)
+        await asyncio.sleep(1)
         return types.ElicitResult(action="accept", content={"confirm": True})
     out = call("maily_send", SEND, slow)
     assert out["code"] == "cancelled"
@@ -214,16 +234,13 @@ def test_capability_without_form_and_url_fields_counts_as_form():
     assert mcp_guard.supports_form_elicitation(_ctx(SimpleNamespace())) is True
 
 
-def test_url_only_capability_counts_as_absent(env_and_fakes, monkeypatch):
-    original = types.ElicitationCapability
-    url_only = original(url=types.UrlElicitationCapability())
+def test_url_only_capability_counts_as_absent(env_and_fakes):
+    url_only = types.ElicitationCapability(url=types.UrlElicitationCapability())
     assert mcp_guard.supports_form_elicitation(_ctx(url_only)) is False
     # Through the tool: a client that declares `url` only (and would answer
     # "accept") is treated as having no elicitation, so it is refused.
-    monkeypatch.setattr(types, "ElicitationCapability",
-                        lambda **kw: original(url=types.UrlElicitationCapability()))
     asked = []
-    out = call("maily_send", SEND, answer("accept", seen=asked))
+    out = call("maily_send", SEND, answer("accept", seen=asked), capabilities=url_only)
     assert out["code"] == "confirmation_unavailable"
     assert asked == [] and env_and_fakes.sent == []
 
@@ -712,10 +729,10 @@ def test_tool_annotations():
     tools = {t.name: t for t in asyncio.run(S.mcp.list_tools())}
     for name in ("maily_send", "maily_trash"):
         a = tools[name].annotations
-        assert a.destructiveHint is True and a.readOnlyHint is False
+        assert a.destructive_hint is True and a.read_only_hint is False
     for name in ("maily_list_accounts", "maily_list_messages", "maily_get_message",
                  "maily_search"):
-        assert tools[name].annotations.readOnlyHint is True
+        assert tools[name].annotations.read_only_hint is True
     # The context is injected by the SDK: it is not a parameter of the tools.
-    assert "ctx" not in tools["maily_send"].inputSchema["properties"]
-    assert "ctx" not in tools["maily_trash"].inputSchema["properties"]
+    assert "ctx" not in tools["maily_send"].input_schema["properties"]
+    assert "ctx" not in tools["maily_trash"].input_schema["properties"]

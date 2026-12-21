@@ -163,12 +163,12 @@ def test_mcp_tool_reports_the_refusal(monkeypatch, database):
     monkeypatch.setenv("MAILY_ALLOW_TRASH", "1")
     import asyncio
     import json
-    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp import Client
 
     async def run():
-        async with create_connected_server_and_client_session(S.mcp) as client:
+        async with Client(S.mcp) as client:
             res = await client.call_tool("maily_trash", {"message_id": mid})
-            return res.structuredContent or json.loads(res.content[0].text)
+            return res.structured_content or json.loads(res.content[0].text)
     out = asyncio.run(run())
     assert out["code"] == "no_trash_folder" and "no trash folder" in out["error"]
     assert dict(store.get_message(mid))["is_trashed"] == 0

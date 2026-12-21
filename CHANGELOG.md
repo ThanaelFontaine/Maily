@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The MCP server runs on version 2 of the MCP SDK and speaks protocol 2026-07-28 as well as the older ones: a client set up for Maily today needs no change. Sending and trashing ask for your agreement exactly as before; with the new protocol, where the question and the answer travel in two calls, an agreement works once, within five minutes, and only for the message you were shown.
 - The build documentation (`docs/BUILD.md`) now says that the Linux archive is also run with `--tls-selftest` on clean systems: a real TLS connection to Google through the embedded `certifi` (MAIL-9).
 
 ## [0.10.3] - 2026-12-05

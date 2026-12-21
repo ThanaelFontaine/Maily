@@ -35,7 +35,7 @@ core/                 the engine (no UI code)
   config.py           settings (poll interval, backfill, cache, log level) from MAILY_* variables or .env
 api/app.py            FastAPI app: the local HTTP API + static frontend
 app/bootstrap.py      desktop launcher: data folder, secrets, Touch ID, API server, auto sync, pywebview window
-app/mcp_server.py     MCP server over stdio (FastMCP)
+app/mcp_server.py     MCP server over stdio (MCPServer, SDK 2)
 app/selfcheck.py      `Maily --self-check [--window]`: checks a built binary (run by the CI)
 frontend/             index.html, app.js, styles.css, i18n.js + i18n/<lang>.json: plain HTML/CSS/JS, no build step
 migrations/           numbered SQL migrations (PRAGMA user_version)
@@ -150,7 +150,7 @@ The API is an internal interface of the app first: prefer the `v1_*` views for r
 
 ## MCP server
 
-`app/mcp_server.py` (FastMCP) imports the engine directly (same database, same secrets), runs over stdio and needs neither the app nor a network port: the MCP client starts it as a child process. It runs from a source folder (`uv --directory <folder> run python -m app.mcp_server`); the packaged app excludes the `mcp` package (`packaging/maily.spec`). Tools and usage: [docs/MCP.md](MCP.md).
+`app/mcp_server.py` (`MCPServer`, from the MCP SDK 2) imports the engine directly (same database, same secrets), runs over stdio and needs neither the app nor a network port: the MCP client starts it as a child process. It runs from a source folder (`uv --directory <folder> run python -m app.mcp_server`); the packaged app excludes the `mcp` package (`packaging/maily.spec`). Tools and usage: [docs/MCP.md](MCP.md).
 
 ## Frontend
 

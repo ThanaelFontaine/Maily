@@ -10,9 +10,12 @@ the tools: text the model reads, not a control. Three layers now, in this order
    whole installation. They can be lowered with MAILY_MCP_MAX_SENDS_PER_HOUR and
    MAILY_MCP_MAX_TRASH_PER_HOUR, never raised.
 2. The human's agreement. If the client declares form elicitation, the server
-   asks through `ctx.elicit` and only an explicit "accept" with the box ticked
-   goes on: decline, cancel, an error or a timeout end the call, and never fall
-   back to the environment variable. A client without elicitation is refused,
+   asks and only an explicit "accept" with the box ticked goes on: decline, cancel,
+   an error or a timeout end the call, and never fall back to the environment
+   variable. Up to protocol 2025-11-25 the question is a request sent during the
+   call (`ctx.elicit`). From 2026-07-28 it is the result of a first call, and
+   the client calls again with the answer: each question is then a line of the
+   journal, answered once, in time, and for the same action only. A client without elicitation is refused,
    unless the owner set MAILY_ALLOW_SEND=1 (resp. MAILY_ALLOW_TRASH=1) in the
    environment of the server: a permanent agreement, written in the config of
    the client.
@@ -27,6 +30,8 @@ started by two clients cannot both slip under the limit.
 from __future__ import annotations
 import asyncio
 import contextlib
+import hashlib
+import json
 import logging
 import os
 import pathlib
@@ -59,6 +64,13 @@ ENV_LIMIT = {"maily_send": "MAILY_MCP_MAX_SENDS_PER_HOUR",
 _DEFAULT_LIMIT = {"maily_send": DEFAULT_MAX_SENDS_PER_HOUR,
                   "maily_trash": DEFAULT_MAX_TRASH_PER_HOUR}
 _DONE = {"maily_send": "sent", "maily_trash": "trashed"}
+
+# Journal decision of a question sent as the result of a call, not answered yet.
+ASKED = "asked"
+# First protocol revision where the server cannot send a request to the client
+# during a call: the question is the result, and the client calls again.
+ASK_BY_RESULT_SINCE = "2026-07-28"
+_ANSWER_KEY = "confirm"
 
 # Codes of the refusals returned to the client.
 CONFIRMATION_UNAVAILABLE = "confirmation_unavailable"
@@ -185,9 +197,12 @@ def log_refusal(tool, profile, recipients, subject, detail, decision: str) -> No
         log.warning("could not write the MCP guard journal", exc_info=True)
 
 
-def reserve(tool: str, profile, recipients, subject, detail=None) -> int:
+def reserve(tool: str, profile, recipients, subject, detail=None,
+            decision: str = "pending") -> int:
     """Takes one slot of the hourly limit for `tool` (sliding window, whole
-    installation) and journals the attempt as "pending". Raises Refusal
+    installation) and journals the attempt as `decision`. A question left
+    without an answer ("asked") gives its slot back once it is too old to be
+    answered. Raises Refusal
     (rate_limited, or guard_unavailable when the journal cannot be used: the
     guard fails closed). Returns the id of the journal row."""
     limit = _limit(tool)
@@ -200,8 +215,10 @@ def reserve(tool: str, profile, recipients, subject, detail=None) -> int:
                              (now - RETENTION_DAYS * 86400,))
                 used = conn.execute(
                     "SELECT COUNT(*) FROM mcp_guard_log"
-                    " WHERE tool = ? AND counted = 1 AND ts >= ?",
-                    (tool, now - WINDOW_SECONDS)).fetchone()[0]
+                    " WHERE tool = ? AND counted = 1 AND ts >= ?"
+                    " AND NOT (decision = ? AND ts < ?)",
+                    (tool, now - WINDOW_SECONDS, ASKED,
+                     now - CONFIRM_TIMEOUT_SECONDS)).fetchone()[0]
                 if used >= limit:
                     _insert(conn, tool, profile, recipients, subject, detail, None,
                             "refused_cap", 0)
@@ -213,7 +230,7 @@ def reserve(tool: str, profile, recipients, subject, detail=None) -> int:
                         "Nothing was done; try again later.",
                         "refused_cap")
                 row = _insert(conn, tool, profile, recipients, subject, detail, None,
-                              "pending", 1)
+                              decision, 1)
                 conn.execute("COMMIT")
                 return row
             except BaseException:
@@ -490,6 +507,87 @@ async def _ask(ctx, message: str) -> str:
     raise Refusal(DECLINED, "The user did not confirm. Nothing was done.", "declined")
 
 
+def asks_by_result(ctx) -> bool:
+    """True when the negotiated protocol carries the question in the result of
+    the call (2026-07-28 and later). Revisions are ISO dates: they sort as text."""
+    version = getattr(ctx, "protocol_version", None)
+    return isinstance(version, str) and version >= ASK_BY_RESULT_SINCE
+
+
+def _action_digest(tool, profile, recipients, subject, detail, prompt) -> str:
+    """Ties an answer to the action it was given for. The arguments of the call
+    are tied to it by the SDK as well (sealed request state)."""
+    parts = [tool, profile, recipients, subject, detail, prompt]
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
+
+
+def _question(row: int, digest: str, prompt: str):
+    """The confirmation box as the result of the call. The SDK seals
+    `request_state` (encrypted, tied to the tool and its arguments)."""
+    from mcp.types import ElicitRequest, ElicitRequestFormParams, InputRequiredResult
+    schema = {"type": "object", "properties": {_ANSWER_KEY: {
+        "type": "boolean", "default": False, "title": "Confirm",
+        "description": "Tick to allow this action, then accept."}}}
+    return InputRequiredResult(
+        input_requests={_ANSWER_KEY: ElicitRequest(params=ElicitRequestFormParams(
+            message=prompt, requested_schema=schema))},
+        request_state=json.dumps({"row": row, "action": digest}))
+
+
+def _take_question(tool: str, state: str, digest: str) -> int:
+    """Finds the question this call answers and marks it as answered, in one
+    statement: a question is answered once, even by two calls at the same time.
+    Raises Refusal when it is unknown, already answered or for another action."""
+    try:
+        data = json.loads(state)
+        row, asked = data["row"], data["action"]
+        known = type(row) is int and asked == digest
+    except (ValueError, KeyError, TypeError):
+        known = False
+    if known:
+        try:
+            with _journal() as conn:
+                known = conn.execute(
+                    "UPDATE mcp_guard_log SET decision = 'pending'"
+                    " WHERE id = ? AND tool = ? AND decision = ?",
+                    (row, tool, ASKED)).rowcount == 1
+        except (sqlite3.Error, OSError) as e:
+            log.warning("MCP guard journal unavailable: %s", e)
+            raise Refusal(GUARD_UNAVAILABLE, "Maily could not open its safety journal, so "
+                          "it did nothing.", "error") from e
+    if not known:
+        raise Refusal(CONFIRMATION_UNAVAILABLE,
+                      "This confirmation was already used, or is not for this action. "
+                      "Nothing was done.", "error")
+    return row
+
+
+def _read_answer(row: int, answers) -> str:
+    """The same rule as `_ask`, on the answer that came with the second call."""
+    try:
+        with _journal() as conn:
+            asked_at = conn.execute("SELECT ts FROM mcp_guard_log WHERE id = ?",
+                                    (row,)).fetchone()[0]
+    except (sqlite3.Error, OSError, TypeError) as e:
+        raise Refusal(GUARD_UNAVAILABLE, "Maily could not read its safety journal, so it "
+                      "did nothing.", "error") from e
+    if not 0 <= time.time() - asked_at <= CONFIRM_TIMEOUT_SECONDS:
+        raise Refusal(CANCELLED, "No answer to the confirmation in time. Nothing was done.",
+                      "cancelled")
+    answer = (answers or {}).get(_ANSWER_KEY)
+    action = getattr(answer, "action", None)
+    content = getattr(answer, "content", None)
+    if action == "accept" and isinstance(content, dict) and content.get(_ANSWER_KEY) is True:
+        return "elicitation"
+    if action == "cancel":
+        raise Refusal(CANCELLED, "The confirmation was cancelled. Nothing was done.",
+                      "cancelled")
+    if action in ("accept", "decline"):
+        raise Refusal(DECLINED, "The user did not confirm. Nothing was done.", "declined")
+    raise Refusal(CONFIRMATION_UNAVAILABLE, "The client did not return the confirmation. "
+                  "Nothing was done.", "error")
+
+
 async def authorize(ctx, tool: str, message: str) -> str:
     """Gets the human's agreement. Returns the path taken ("elicitation" or
     "env"); raises Refusal."""
@@ -512,11 +610,26 @@ async def authorize(ctx, tool: str, message: str) -> str:
 async def run_guarded(ctx, *, tool: str, profile, recipients, subject, detail,
                       prompt: str, action: Callable[[], object]):
     """Reserves a slot, gets the human's agreement, runs `action`, journals the
-    outcome. Raises Refusal when the guard says no; an exception of `action` is
+    outcome. With a protocol that asks by result, the first call returns the
+    question (an InputRequiredResult, for the tool to return as is) and the
+    second one, with the answer, runs `action`. Raises Refusal when the guard says no; an exception of `action` is
     journalled as "error" (its slot stays used) and raised again."""
-    row = reserve(tool, profile, recipients, subject, detail)
+    by_result = supports_form_elicitation(ctx) and asks_by_result(ctx)
+    if by_result:
+        digest = _action_digest(tool, profile, recipients, subject, detail, prompt)
+        if ctx.request_state is None:  # an answer to no question is not read
+            row = reserve(tool, profile, recipients, subject, detail, decision=ASKED)
+            return _question(row, digest, prompt)
+        try:
+            row = _take_question(tool, ctx.request_state, digest)
+        except Refusal as r:
+            log_refusal(tool, profile, recipients, subject, detail, r.decision)
+            raise
+    else:
+        row = reserve(tool, profile, recipients, subject, detail)
     try:
-        approval = await authorize(ctx, tool, prompt)
+        approval = (_read_answer(row, ctx.input_responses) if by_result
+                    else await authorize(ctx, tool, prompt))
     except Refusal as r:
         settle(row, r.decision, counted=False)
         raise
