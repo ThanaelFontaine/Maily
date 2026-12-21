@@ -476,11 +476,14 @@ def describe_trash(profile, sender, subject, date) -> str:
 
 
 def _confirm_model():
-    from pydantic import BaseModel, Field
+    from typing import Annotated
+    from pydantic import BaseModel, BeforeValidator, Field
 
     class Confirm(BaseModel):
-        confirm: bool = Field(default=False,
-                              description="Tick to allow this action, then accept.")
+        # Pydantic would read "true", "on" or 1 as True: only a real True is a
+        # ticked box, the rest is a refusal, as in `_read_answer`.
+        confirm: Annotated[bool, BeforeValidator(lambda v: v is True)] = Field(
+            default=False, description="Tick to allow this action, then accept.")
 
     return Confirm
 

@@ -148,6 +148,19 @@ def test_send_refused_by_the_human(env_and_fakes, cb, code, decision):
     assert journal_rows()[-1]["decision"] == decision
 
 
+@pytest.mark.parametrize("ticked", ["true", "on", "1", 1, 1.0], ids=repr)
+@pytest.mark.parametrize("tool, args", [
+    ("maily_send", SEND), ("maily_trash", {"message_id": 7})], ids=["send", "trash"])
+def test_only_a_real_true_is_a_ticked_box(env_and_fakes, monkeypatch, tool, args, ticked):
+    monkeypatch.setenv("MAILY_ALLOW_SEND", "1")  # never a fallback
+    monkeypatch.setenv("MAILY_ALLOW_TRASH", "1")
+    out = call(tool, args, answer("accept", confirm=ticked))
+    assert out["code"] == "declined"
+    assert env_and_fakes.sent == [] and env_and_fakes.trashed == []
+    row = journal_rows()[-1]
+    assert (row["tool"], row["decision"], row["counted"]) == (tool, "declined", 0)
+
+
 def test_elicitation_error_is_a_refusal(env_and_fakes, protocol):
     async def broken(context, params):
         return types.ErrorData(code=types.INTERNAL_ERROR, message="boom")

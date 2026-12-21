@@ -21,11 +21,11 @@ import unicodedata
 from html.parser import HTMLParser
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import InputRequiredResult, ToolAnnotations
-from core import mcp_guard, paths
+from core import __version__, mcp_guard, paths
 from core.db import Database
 from core.store import Store
 
-mcp = MCPServer("Maily")
+mcp = MCPServer("Maily", version=__version__)
 
 # Hints for the client (MCP tool annotations): the readers change nothing; send
 # and trash are marked destructive so that a client that honours the hints asks
