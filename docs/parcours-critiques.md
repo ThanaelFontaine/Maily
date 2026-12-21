@@ -109,6 +109,22 @@ The journeys that must keep working for a person using Maily (local app, local A
 - **Automated:** `tests/test_sanitize.py` (links, `allow-popups` in the frame), `tests/test_api_static.py` (page policy, no inline script or handler), `tests/test_bootstrap_window.py`, `tests/test_runtime.py`.
 - **Result 2026-12-05:** green (all of the Expected, by hand in headless Chromium with the same one-off script, and the real macOS window self-check). Not verifiable locally: a click on a link inside the real window (pywebview's Cocoa view hands a `target="_blank"` link to the system browser by default, read in its source, not clicked here; Windows and Linux windows not run), and a real mail from a provider.
 
+## P13. Release checks beyond the journeys
+
+- **Proves:** the lock file matches the project, the update check and the TLS bundle work against the real servers, the Google sign-in exchanges its code, the published files match their checksums, and no known vulnerability is left open.
+- **Run:**
+  1. `uv lock --check`
+  2. `uv run python -c "from core import updates; print(updates.fetch_latest())"`, and `uv run python run_maily.py --tls-selftest` (`Maily --tls-selftest` on a binary); both make one real network request.
+  3. The `certifi` bundle, in the environment and in each archive, holds no certificate of `emSign ECC Root CA - G3`.
+  4. The real `InstalledAppFlow` against a local fake token endpoint: authorization address with PKCE, code exchange, refresh.
+  5. `shasum -a 256 -c <file>.sha256` on every downloaded file.
+  6. `gh api repos/ThanaelFontaine/Maily/dependabot/alerts` (needs the rights of a maintainer).
+- **Expected:** exit 0; the tag and the address of the latest release, then `TLS OK`; no such certificate; a token, then a refreshed one; `OK` for each file; no open alert.
+- **Automated:** the logic of the update check in `tests/test_updates.py`; the sign-in in `tests/test_auth.py`, on a fake flow, so item 4 stays by hand; `--tls-selftest` on the Linux archive in `build.yml`; the checksums in `release.yml`, before it publishes.
+- **Result 2026-12-21:** green for items 1, 2, 3 (environment only) and 6, on version 0.10.3. Not replayed: item 3 in the archives, items 4 and 5.
+
+`Build` does not run on a push to `main`: it runs through `Release` once the version is new. To get the binaries of a `main` that keeps the same version, run it by hand (`gh workflow run build.yml --ref main`); it publishes nothing and keeps the files for 7 days.
+
 ## How to add a journey
 
 1. Add a section `P<next number>` with the same six fields: what it proves, how to run it (exact command or steps, on demo or fictitious data only), expected result, automated or manual, result of the day.
