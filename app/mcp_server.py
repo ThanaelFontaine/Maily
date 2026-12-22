@@ -16,15 +16,16 @@ from __future__ import annotations
 import datetime
 import logging
 import re
+import threading
 import unicodedata
 from html.parser import HTMLParser
-from mcp.server.fastmcp import Context, FastMCP
-from mcp.types import ToolAnnotations
-from core import mcp_guard, paths
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.types import InputRequiredResult, ToolAnnotations
+from core import __version__, mcp_guard, paths
 from core.db import Database
 from core.store import Store
 
-mcp = FastMCP("Maily")
+mcp = MCPServer("Maily", version=__version__)
 
 # Hints for the client (MCP tool annotations): the readers change nothing; send
 # and trash are marked destructive so that a client that honours the hints asks
@@ -34,6 +35,8 @@ _DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True,
                                openWorldHint=True)
 
 _store: Store | None = None
+# The SDK runs the synchronous tools in worker threads: one of them opens the store.
+_store_lock = threading.Lock()
 
 _CATEGORY_LABELS = {
     "promotions": "CATEGORY_PROMOTIONS",
@@ -45,10 +48,11 @@ _CATEGORY_LABELS = {
 
 def store() -> Store:
     global _store
-    if _store is None:
-        layout = paths.ensure_runtime_dirs(paths.runtime_dir())
-        _store = Store(Database(layout["db"]))
-    return _store
+    with _store_lock:
+        if _store is None:
+            layout = paths.ensure_runtime_dirs(paths.runtime_dir())
+            _store = Store(Database(layout["db"]))
+        return _store
 
 
 def _resolve_account(profile) -> dict | None:
@@ -449,7 +453,7 @@ def maily_sync(profile: str | None = None) -> dict:
 
 @mcp.tool(annotations=_DESTRUCTIVE)
 async def maily_send(profile: str, to: str, subject: str, body_text: str,
-                     ctx: Context, cc: str | None = None) -> dict:
+                     ctx: Context, cc: str | None = None) -> dict | InputRequiredResult:
     """Sends an email FROM a profile (Gmail accounts only). Irreversible
     action. Maily asks the user to confirm in the client (or refuses when the
     client cannot ask, unless the owner enabled sending), sends to 5 recipients
@@ -486,6 +490,8 @@ async def maily_send(profile: str, to: str, subject: str, body_text: str,
         return r.as_tool_result()
     except Exception as e:
         return {"error": f"sending failed: {e}"}
+    if isinstance(res, InputRequiredResult):  # the question: nothing was sent yet
+        return res
     return {"sent_from": acc["email"], "to": to, "result": res}
 
 
@@ -579,7 +585,7 @@ def maily_download_attachment(message_id: int, attachment_id: int,
 
 
 @mcp.tool(annotations=_DESTRUCTIVE)
-async def maily_trash(message_id: int, ctx: Context) -> dict:
+async def maily_trash(message_id: int, ctx: Context) -> dict | InputRequiredResult:
     """Moves a message to the trash. Reversible for a Gmail profile; for an
     IMAP profile the message goes to the server's trash folder and Maily
     cannot restore it. If the IMAP account has no trash folder, the tool
@@ -593,7 +599,7 @@ async def maily_trash(message_id: int, ctx: Context) -> dict:
     if not acc:
         return {"error": f"message {message_id} not found"}
     try:
-        await mcp_guard.run_guarded(
+        res = await mcp_guard.run_guarded(
             ctx, tool="maily_trash", profile=acc["email"], recipients=None,
             subject=m.get("subject"), detail=f"message_id={message_id}",
             prompt=mcp_guard.describe_trash(acc["email"], m.get("addr_from"),
@@ -606,6 +612,8 @@ async def maily_trash(message_id: int, ctx: Context) -> dict:
                 "detail": "Nothing was changed: the message is still in its folder."}
     except Exception as e:
         return {"error": f"moving to trash failed: {e}"}
+    if isinstance(res, InputRequiredResult):  # the question: nothing was moved yet
+        return res
     return {"trashed": message_id, "profile": acc["email"]}
 
 

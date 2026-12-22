@@ -52,6 +52,19 @@ def test_all_tools_registered():
     }
 
 
+# "auto" negotiates 2026-07-28; a client pinned to it does not ask who the server is.
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+def test_server_gives_the_version_of_maily(mode):
+    from core import __version__
+    from mcp import Client
+
+    async def run():
+        async with Client(S.mcp, mode=mode) as client:
+            return client.server_info
+    info = asyncio.run(run())
+    assert __version__ and (info.name, info.version) == ("Maily", __version__)
+
+
 def test_get_message_lists_real_attachments(monkeypatch, database):
     from core.store import Store
     store = Store(database)
