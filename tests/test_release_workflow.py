@@ -326,3 +326,9 @@ def test_tag_push_carries_its_token_on_that_one_command():
     # The token is never written to the git configuration.
     assert not re.search(r"^\s*git config\b(?! user\.)", publish, re.M)
     assert not re.search(r"^\s*git config\b.*(extraheader|token)", publish, re.M | re.I)
+
+
+def test_the_build_has_no_uv_cache_when_called_by_the_release():
+    """build.yml is called by release.yml with a ref: no cache then (MAIL-23)."""
+    caches = re.findall(r"enable-cache: (.+)", BUILD)
+    assert caches and all(c.strip() == "${{ inputs.ref == '' }}" for c in caches)
