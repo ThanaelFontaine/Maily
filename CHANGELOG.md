@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- A mail that repeats an inline image thousands of times can no longer make the reading pane build a huge page: every image is still shown once, repetitions share a budget of 16 MiB per message, and the references beyond it are left as they are (MAIL-40).
+
 ### Changed
 
 - The MCP server runs on version 2 of the MCP SDK and speaks protocol 2026-07-28 as well as the older ones: a client set up for Maily today needs no change. Sending and trashing ask for your agreement exactly as before; with the new protocol, where the question and the answer travel in two calls, an agreement works once, within five minutes, and only for the message you were shown. The server now gives its clients the version of Maily, and the JSON text of the results is compact.

@@ -121,6 +121,43 @@ def test_cid_is_read_once_however_many_images_use_it(store, fails):
     assert len(calls) == 1
 
 
+_PIXEL = "data:image/png;base64," + "A" * 1000
+
+
+def _html_with_inline_images(store, body_html, cids):
+    a = store.upsert_account("me@example.com")
+    mid = store.upsert_message(a, "g1", body_html=body_html)
+    store.replace_attachments(mid, [
+        {"filename": cid, "mime_type": "image/png", "size": 1, "gmail_attachment_id": cid, "content_id": cid}
+        for cid in cids])
+    c = TestClient(create_app(store, TOKEN, inline_fn=lambda m, aid: _PIXEL))
+    r = c.get(f"/messages/{mid}/html", headers=_auth())
+    assert r.status_code == 200
+    return r.text
+
+
+def test_repeated_cid_images_stop_at_the_budget(store, monkeypatch):
+    monkeypatch.setattr("api.app._REPEATED_INLINE_URI_BUDGET", 3 * len(_PIXEL))
+    html = _html_with_inline_images(store, '<img src="cid:a"><img src="cid:b">' * 50, ["a", "b"])
+    # Two first uses, then three repetitions for the whole response.
+    assert html.count(_PIXEL) == 5
+    assert html.count('src="cid:a"') + html.count('src="cid:b"') == 95
+    assert len(html) < 6 * len(_PIXEL) + 100 * len('<img src="cid:a">')
+
+
+def test_first_use_of_each_cid_ignores_the_budget(store, monkeypatch):
+    monkeypatch.setattr("api.app._REPEATED_INLINE_URI_BUDGET", 0)
+    cids = ["a", "b", "c"]
+    html = _html_with_inline_images(store, "".join(f'<img src="cid:{c}">' for c in cids) * 2, cids)
+    assert html.count(_PIXEL) == 3
+    assert all(html.count(f'src="cid:{c}"') == 1 for c in cids)
+
+
+def test_logo_repeated_a_few_times_is_always_shown(store):
+    html = _html_with_inline_images(store, '<img src="cid:logo">' * 5, ["logo"])
+    assert html.count(_PIXEL) == 5 and "cid:" not in html
+
+
 def test_index_host_check(store, tmp_path):
     fd = tmp_path / "f"
     fd.mkdir()
