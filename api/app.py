@@ -25,6 +25,9 @@ _INLINE_URI = re.compile(r"data:image/(?:png|jpeg|gif|webp|bmp|avif);base64,[A-Z
 # Shape accepted for a Content-ID (RFC 5322 msg-id characters): never a quote, a
 # bracket or a space.
 _CONTENT_ID = re.compile(r"[A-Za-z0-9!#$%&*+./=?^_`{|}~@-]+")
+# Characters of data: URI that the repeated uses of inline images may add to one
+# HTML response. The first use of each Content-ID does not count.
+_REPEATED_INLINE_URI_BUDGET = 16 * 1024 * 1024
 _RELEASES_URL = "https://github.com/ThanaelFontaine/Maily/releases/latest"
 _CATEGORY_LABELS = {
     "promotions": "CATEGORY_PROMOTIONS",
@@ -316,8 +319,10 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                     atts_by_cid.setdefault(cid, att)
 
         resolved: dict[str, str | None] = {}
+        repeat_budget = _REPEATED_INLINE_URI_BUDGET
 
         def resolve_cid(cid: str) -> str | None:
+            nonlocal repeat_budget
             att = atts_by_cid.get(cid)
             if att is None:
                 return None
@@ -329,7 +334,14 @@ def create_app(store, token, sync_fn=None, send_fn=None, act_fn=None,
                 except Exception:
                     uri = None
                 resolved[cid] = uri if uri and _INLINE_URI.fullmatch(uri) else None
-            return resolved[cid]
+                return resolved[cid]
+            # Each repetition copies the whole URI into the response: past the
+            # budget, the cid: reference stays as it is (MAIL-40).
+            uri = resolved[cid]
+            if uri is None or len(uri) > repeat_budget:
+                return None
+            repeat_budget -= len(uri)
+            return uri
 
         html, blocked = sanitize_html_report(m["body_html"] or "", allow_remote=allow_remote,
                                              resolve_cid=resolve_cid if atts_by_cid else None)
